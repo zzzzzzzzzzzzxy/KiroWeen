@@ -111,10 +111,13 @@ export interface GameState {
   lastHitTime: number;        // 初始 -Infinity
   hitsNormal: number; hitsCrit: number;
   hitTimes: number[];         // 最近 1 秒内的命中时间戳，用于命中率
+  lastSampleTime: number;     // 上一个输入样本的时间戳（毫秒），初始 NaN；用于越线时刻插值
   grabbing: boolean;
 }
 
 export function createGameState(bounds: { xMin: number; xMax: number; stridePx: number }): GameState;
+/** 开始一次搓盘（pointerdown 抓取成功时调用，time = 该 pointerdown 的 timeStamp）：s.lastSampleTime = time */
+export function beginGrab(s: GameState, time: number): void;
 /** 更新可变边界（窗口 resize 时调用）。x 按比例重映射：
  *  ratio = oldMax > oldMin ? (x − oldMin) / (oldMax − oldMin) : 1；x = newMin + ratio × (newMax − newMin)，再 clamp */
 export function setBounds(s: GameState, b: { xMin: number; xMax: number; stridePx: number }): void;
@@ -128,11 +131,21 @@ export function hitsPerSecond(s: GameState, now: number): number;
 1. `a = s.T`；`s.theta += dTheta`；`b = s.T = thetaToT(s.theta, 12)`；`s.frameIndex = frameIndexOf(b, 12)`。
 2. 位移（棘轮离合）：`s.x = clamp(s.x + walkOverlap(a, b, WALK_FRAMES=6, 12) × s.stridePx, s.xMin, s.xMax)`。
    边界处被 clamp 吃掉的位移直接丢弃，不累计；反方向一搓立即生效。
-3. 命中：对 `crossings(a, b, 7, 12)` 的每个方向 `dir`：
-   - 若 `time - s.lastHitTime < lockMs(50)`：跳过（锁帧期）。
+3. 命中：对 `crossings(a, b, 7, 12)` 的每个方向 `dir`（按时间顺序），先求该次越线所在的线位置
+   `line`（正向为 `a` 之后第 k 条 `7 + 12k`，反向为 `a` 之前第 k 条），再求**越线时刻**：
+   - 若 `s.lastSampleTime` 是有限数且 `0 < time − s.lastSampleTime ≤ 100`（`INTERP_MAX_GAP_MS`）且 `b !== a`：
+     `tc = s.lastSampleTime + (line − a) / (b − a) × (time − s.lastSampleTime)`；
+   - 否则 `tc = time`。
+   然后：
+   - 若 `tc − s.lastHitTime < lockMs(50)`：跳过（锁帧期）。
    - 否则：`crit = dir === -1`；`damage = base × (crit ? reverseMult : forwardMult)`；
-     `s.lastHitTime = time`；计数 +1；`hitTimes.push(time)`；加入返回数组。
+     `s.lastHitTime = tc`；计数 +1；`hitTimes.push(tc)`；加入返回数组（`HitEvent.time = tc`）。
+   理由：锁帧按「真实越线时刻」判定，与输入采样率（60/120/240Hz、定时器抖动）无关。
+   第 3 步结束后 `s.lastSampleTime = time`。
+   建议实现：`crossings` 之外新增纯函数 `crossingLines(a, b, boundary, fpr): Array<{ dir: 1 | -1; line: number }>`（timeline.ts），
+   `crossings` 改为基于它实现，保证两者一致。
 4. 清理 `hitTimes` 中 `≤ time − 1000` 的项。`hitsPerSecond(s, now)` 返回 `hitTimes` 中 `t > now − 1000` 的个数。
+   （`tc ≤ time`，所以清理阈值仍用 `time`。）
 
 命中不要求僵尸贴近受击桩（Day 1 简化：任何位置越线都算命中，数字始终在桩顶弹出）。
 
@@ -413,6 +426,7 @@ export const SCRATCH_SECONDS = 2.0;
 export const FOLLOW_TAU_S = 0.010, GATE_TAU_S = 0.003, GATE_SPEED_FULL = 0.3;
 export const DAMAGE_NUMBER_MS = 600, DAMAGE_POOL = 32;
 export const LOOP_GAIN = 0.2;
+export const INTERP_MAX_GAP_MS = 100;    // 相邻输入样本间隔超过此值视为停顿，不做越线时刻插值
 ```
 
 扇区相关数值（base、mult、lockMs、boundary）以 `BONE_SAW_SECTOR` 为唯一来源；`config.ts` 中同名常量用于非扇区逻辑，两处数值必须一致，
