@@ -1,3 +1,6 @@
+import { computeLayout } from './render/layout';
+import { drawBattlefield } from './render/renderer';
+
 const canvas = document.getElementById('game') as HTMLCanvasElement | null;
 if (!canvas) {
   throw new Error('Canvas #game not found');
@@ -7,6 +10,10 @@ const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
 if (!ctx) {
   throw new Error('2D context unavailable');
 }
+
+const params = new URLSearchParams(window.location.search);
+const frameParam = params.get('frame');
+const debugFrame = frameParam !== null ? Number(frameParam) : 0;
 
 function render(): void {
   if (!canvas || !ctx) return;
@@ -18,12 +25,14 @@ function render(): void {
   canvas.height = Math.round(h * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-  const bfH = Math.round(0.58 * h);
-  ctx.fillStyle = '#262626';
-  ctx.fillRect(0, 0, w, bfH);
+  const layout = computeLayout(w, h);
+  drawBattlefield(ctx, layout, {
+    frameIndex: Number.isFinite(debugFrame) ? debugFrame : 0,
+    x: layout.xMax,
+  });
 
   ctx.fillStyle = '#1a1a1a';
-  ctx.fillRect(0, bfH, w, h - bfH);
+  ctx.fillRect(0, layout.bfH, w, layout.ttH);
 }
 
 window.addEventListener('resize', render);
