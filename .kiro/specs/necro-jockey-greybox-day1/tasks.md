@@ -238,13 +238,13 @@ T01–T15 已完成。本轮只做 T16–T17，按顺序。仍遵守全部执行
 - 输入：design.md §3.2（已修订：`lastSampleTime`、`beginGrab`、第 3 步越线时刻插值）；requirements R5.1、R5.7；review-day1.md「F1」
 - 输出文件：`src/config.ts`、`src/core/timeline.ts`、`src/core/timeline.test.ts`、`src/core/game-state.ts`、`src/core/game-state.test.ts`、`src/main.ts`
 - 内容：
-  - `config.ts` 增加 `INTERP_MAX_GAP_MS = 100`（design.md §9）。
+  - `config.ts` 增加 `INTERP_MAX_GAP_MS = 100`、`LOCK_EPS_MS = 1e-6`（design.md §9）；锁帧判定改为 `tc − lastHitTime < lockMs − LOCK_EPS_MS`（Q1 裁定）。
   - `timeline.ts` 新增 `crossingLines(a, b, boundary, fpr): Array<{ dir: 1 | -1; line: number }>`，按时间顺序返回；`crossings` 改为 `crossingLines(...).map(c => c.dir)`，原有测试必须仍通过。
   - `game-state.ts`：`GameState` 增加 `lastSampleTime`（初始 `NaN`）；新增 `beginGrab(s, time)`；`applyRotation` 第 3 步按 design.md §3.2 用插值时刻 `tc` 做锁帧判定、写 `lastHitTime`、`hitTimes`、`HitEvent.time`；第 3 步后 `s.lastSampleTime = time`。
   - `main.ts`：`onGrab(e)` 中在 `audio.start()` 之前调用 `beginGrab(state, e.timeStamp)`。不改其他逻辑。
 - 新增测试用例：
   1. `crossingLines(6.5, 19.5, 7, 12)` → `[{dir:1,line:7},{dir:1,line:19}]`；`crossingLines(19.5, 6.5, 7, 12)` → `[{dir:-1,line:19},{dir:-1,line:7}]`。
-  2. 插值：新状态 `beginGrab(s, 0)`；`applyRotation(s, framesToRad(6.5), 0)`（不越线；间隔 0 不插值）；`applyRotation(s, framesToRad(1), 100)`（T 6.5→7.5，间隔 100 ≤ 100）→ 1 次命中，`time === 50`。
+  2. 插值：新状态 `beginGrab(s, 0)`；`applyRotation(s, framesToRad(6.5), 0)`（不越线；间隔 0 不插值）；`applyRotation(s, framesToRad(1), 100)`（T 6.5→7.5，间隔 100 ≤ 100）→ 1 次命中，`time` ≈ 50（`toBeCloseTo(50, 6)`）。
   3. 采样率无关（对应 R5.7）：轨迹 `T(t) = 7 + 0.4 × sin(2π × 9.25 × t)`（t 秒，±12° = ±0.4 帧），时长 3s。
      准备：新状态，`applyRotation(s, framesToRad(7), −1000)`（这一步在 −1000 产生 1 次命中，不在统计窗口内），再 `beginGrab(s, 0)`。
      对采样间隔 `dt ∈ {4, 8.333, 16.667}` ms 各用一个新状态跑一次：t 从 dt 起每步 +dt，`applyRotation(s, framesToRad(T(t) − s.T), t×1000)`；
@@ -263,3 +263,10 @@ T01–T15 已完成。本轮只做 T16–T17，按顺序。仍遵守全部执行
   - R5.3、R5.7 按新标准逐条写结果。**任何一条不满足就写「不通过」**，不得写「部分说明」「附说明通过」之类的措辞。
   - DELIVERY.md 增加「Rework 1」一节：改了哪些文件、A3 复测结果。
 - 完成标准：两个文件已更新；R5.3 的 5 次原始数据齐全。
+
+### Q1 裁定（Kiro，2026-11-13）
+
+采用方案 B 加一处断言放宽：
+- 锁帧判定加浮点容差：`tc − s.lastHitTime < lockMs − LOCK_EPS_MS`（`LOCK_EPS_MS = 1e-6`，写进 `config.ts`）。T04 用例 6 不改，期望仍是 40。
+- T16 新用例 2 改为 `toBeCloseTo(50, 6)`。
+- 其他期望不变。处理完后在 `open-questions.md` 的 Q1 下追加一行「已由 Kiro 裁定：方案 B（见 tasks.md Q1 裁定）」，然后继续 T16、T17。
