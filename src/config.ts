@@ -12,3 +12,5 @@ export const SCRATCH_SECONDS = 2.0;
 export const FOLLOW_TAU_S = 0.010, GATE_TAU_S = 0.003, GATE_SPEED_FULL = 0.3;
 export const DAMAGE_NUMBER_MS = 600, DAMAGE_POOL = 32;
 export const LOOP_GAIN = 0.2;
+export const INTERP_MAX_GAP_MS = 100;    // 相邻输入样本间隔超过此值视为停顿，不做越线时刻插值
+export const LOCK_EPS_MS = 1e-6;         // 锁帧比较的浮点容差（Q1 裁定）

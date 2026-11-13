@@ -1,6 +1,7 @@
 import { AudioEngine } from './audio/audio-engine';
 import {
   applyRotation,
+  beginGrab,
   createGameState,
   hitsPerSecond,
   setBounds,
@@ -105,8 +106,9 @@ window.addEventListener('resize', resize);
 resize();
 
 attachTurntableInput(canvas, () => layout, {
-  onGrab(): void {
+  onGrab(e: PointerEvent): void {
     state.grabbing = true;
+    beginGrab(state, e.timeStamp);
     audio.start();
   },
   onSample(dTheta: number, time: number): void {

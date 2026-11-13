@@ -17,6 +17,32 @@ export function frameIndexOf(T: number, fpr: number): number {
   return ((Math.floor(T) % fpr) + fpr) % fpr;
 }
 
+/** 区间 (a, b] 或 [b, a) 内 boundary + fpr·k 的越线记录，按时间顺序。
+ *  恰好落在线上：a < line ≤ b 计 +1；b < line ≤ a 计 -1。 */
+export function crossingLines(
+  a: number,
+  b: number,
+  boundary: number,
+  fpr: number,
+): Array<{ dir: 1 | -1; line: number }> {
+  if (a === b) return [];
+  const result: Array<{ dir: 1 | -1; line: number }> = [];
+  if (b > a) {
+    const kStart = Math.floor((a - boundary) / fpr) + 1;
+    const kEnd = Math.floor((b - boundary) / fpr);
+    for (let k = kStart; k <= kEnd; k++) {
+      result.push({ dir: 1, line: boundary + fpr * k });
+    }
+  } else {
+    const kStart = Math.floor((b - boundary) / fpr) + 1;
+    const kEnd = Math.floor((a - boundary) / fpr);
+    for (let k = kEnd; k >= kStart; k--) {
+      result.push({ dir: -1, line: boundary + fpr * k });
+    }
+  }
+  return result;
+}
+
 /** 区间 (a, b] 或 [b, a) 内 boundary + fpr·k 的越线次数及方向。
  *  返回数组，每个元素 +1（顺时针越线）或 -1（逆时针越线），按时间顺序。
  *  恰好落在线上：a < line ≤ b 计 +1；b < line ≤ a 计 -1。 */
@@ -26,22 +52,7 @@ export function crossings(
   boundary: number,
   fpr: number,
 ): Array<1 | -1> {
-  if (a === b) return [];
-  const result: Array<1 | -1> = [];
-  if (b > a) {
-    const kStart = Math.floor((a - boundary) / fpr) + 1;
-    const kEnd = Math.floor((b - boundary) / fpr);
-    for (let k = kStart; k <= kEnd; k++) {
-      result.push(1);
-    }
-  } else {
-    const kStart = Math.floor((b - boundary) / fpr) + 1;
-    const kEnd = Math.floor((a - boundary) / fpr);
-    for (let k = kEnd; k >= kStart; k--) {
-      result.push(-1);
-    }
-  }
-  return result;
+  return crossingLines(a, b, boundary, fpr).map((c) => c.dir);
 }
 
 function walkPrefix(x: number, walkFrames: number, fpr: number): number {

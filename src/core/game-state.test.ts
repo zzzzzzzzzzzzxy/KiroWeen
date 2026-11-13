@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyRotation,
+  beginGrab,
   createGameState,
   hitsPerSecond,
   type HitEvent,
@@ -42,17 +43,19 @@ describe('game-state & hit detection', () => {
     expect(s.x).toBeCloseTo(1000, 9);
   });
 
-  it('3. lockMs prevents hits within 50ms', () => {
+  it('3. lockMs prevents hits within 50ms (using interpolated crossing time)', () => {
     const s = createGameState(defaultBounds);
     expect(applyRotation(s, framesToRad(6.9), -1000)).toEqual([]);
 
     const h1 = applyRotation(s, framesToRad(0.2), 0);
     const h2 = applyRotation(s, framesToRad(-0.2), 30);
-    const h3 = applyRotation(s, framesToRad(0.2), 60);
+    const h3 = applyRotation(s, framesToRad(0.2), 80);
 
     const all = [...h1, ...h2, ...h3];
     expect(all).toHaveLength(2);
     expect(all.every((h) => h.crit === false)).toBe(true);
+    expect(h1[0].time).toBe(0);
+    expect(h3[0].time).toBeCloseTo(55, 9);
   });
 
   it('4. ratchet clutch clamps xMax and immediately reverses on walk segment', () => {
@@ -104,5 +107,39 @@ describe('game-state & hit detection', () => {
     applyRotation(s, framesToRad(0.2), 0);
     applyRotation(s, framesToRad(-0.2), 500);
     expect(hitsPerSecond(s, 1000)).toBe(1);
+  });
+
+  it('8. interpolates exact crossing timestamp within INTERP_MAX_GAP_MS', () => {
+    const s = createGameState(defaultBounds);
+    beginGrab(s, 0);
+    expect(applyRotation(s, framesToRad(6.5), 0)).toEqual([]);
+    const hits = applyRotation(s, framesToRad(1), 100);
+    expect(hits).toHaveLength(1);
+    expect(hits[0].time).toBeCloseTo(50, 6);
+  });
+
+  it('9. baby scratch hit rate is independent of input sampling rate (R5.7)', () => {
+    const dts = [4, 8.333, 16.667];
+    for (const dt of dts) {
+      const s = createGameState(defaultBounds);
+      applyRotation(s, framesToRad(7), -1000);
+      beginGrab(s, 0);
+
+      const hitTimes: number[] = [];
+      for (let tMs = dt; tMs <= 3000; tMs += dt) {
+        const tSec = tMs / 1000;
+        const targetT = 7 + 0.4 * Math.sin(2 * Math.PI * 9.25 * tSec);
+        const hits = applyRotation(s, framesToRad(targetT - s.T), tMs);
+        for (const h of hits) {
+          hitTimes.push(h.time);
+        }
+      }
+
+      for (let now = 1500; now <= 2500; now += 50) {
+        const count = hitTimes.filter((ht) => ht > now - 1000 && ht <= now).length;
+        expect(count).toBeGreaterThanOrEqual(18);
+        expect(count).toBeLessThanOrEqual(20);
+      }
+    }
   });
 });

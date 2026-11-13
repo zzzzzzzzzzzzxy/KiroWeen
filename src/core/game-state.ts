@@ -1,6 +1,6 @@
-import { WALK_FRAMES } from '../config';
+import { INTERP_MAX_GAP_MS, LOCK_EPS_MS, WALK_FRAMES } from '../config';
 import { BONE_SAW_SECTOR } from '../record/sector';
-import { crossings, frameIndexOf, thetaToT, walkOverlap } from './timeline';
+import { crossingLines, frameIndexOf, thetaToT, walkOverlap } from './timeline';
 
 export interface HitEvent {
   crit: boolean;
@@ -20,6 +20,7 @@ export interface GameState {
   hitsNormal: number;
   hitsCrit: number;
   hitTimes: number[];
+  lastSampleTime: number;
   grabbing: boolean;
 }
 
@@ -49,8 +50,14 @@ export function createGameState(bounds: {
     hitsNormal: 0,
     hitsCrit: 0,
     hitTimes: [],
+    lastSampleTime: NaN,
     grabbing: false,
   };
+}
+
+/** 开始一次搓盘（pointerdown 抓取成功时调用，time = 该 pointerdown 的 timeStamp）：s.lastSampleTime = time */
+export function beginGrab(s: GameState, time: number): void {
+  s.lastSampleTime = time;
 }
 
 /** 更新可变边界（窗口 resize 时调用）。x 按比例重映射：
@@ -90,21 +97,33 @@ export function applyRotation(
   );
 
   const hits: HitEvent[] = [];
-  for (const dir of crossings(a, b, hitbox.boundary, fpr)) {
-    if (time - s.lastHitTime < hitbox.lockMs) {
+  const dt = time - s.lastSampleTime;
+  const canInterp =
+    Number.isFinite(s.lastSampleTime) &&
+    dt > 0 &&
+    dt <= INTERP_MAX_GAP_MS &&
+    b !== a;
+  const dT = b - a;
+
+  for (const { dir, line } of crossingLines(a, b, hitbox.boundary, fpr)) {
+    const tc = canInterp
+      ? s.lastSampleTime + ((line - a) / dT) * dt
+      : time;
+    if (tc - s.lastHitTime < hitbox.lockMs - LOCK_EPS_MS) {
       continue;
     }
     const crit = dir === -1;
     const damage = base * (crit ? reverseMult : forwardMult);
-    s.lastHitTime = time;
+    s.lastHitTime = tc;
     if (crit) {
       s.hitsCrit += 1;
     } else {
       s.hitsNormal += 1;
     }
-    s.hitTimes.push(time);
-    hits.push({ crit, damage, time });
+    s.hitTimes.push(tc);
+    hits.push({ crit, damage, time: tc });
   }
+  s.lastSampleTime = time;
 
   const cutoff = time - 1000;
   let writeIdx = 0;

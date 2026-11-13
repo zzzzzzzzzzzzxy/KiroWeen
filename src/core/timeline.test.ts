@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  crossingLines,
   crossings,
   frameIndexOf,
   normalizeDelta,
@@ -44,5 +45,16 @@ describe('timeline pure functions', () => {
     expect(walkOverlap(5, 8, 6, 12)).toBe(1);
     expect(walkOverlap(7, 11, 6, 12)).toBe(0);
     expect(walkOverlap(-1, 1, 6, 12)).toBe(1);
+  });
+
+  it('6. crossingLines returns directional crossings with exact line positions', () => {
+    expect(crossingLines(6.5, 19.5, 7, 12)).toEqual([
+      { dir: 1, line: 7 },
+      { dir: 1, line: 19 },
+    ]);
+    expect(crossingLines(19.5, 6.5, 7, 12)).toEqual([
+      { dir: -1, line: 19 },
+      { dir: -1, line: 7 },
+    ]);
   });
 });
