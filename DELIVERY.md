@@ -40,11 +40,37 @@
 |---|---|---|---|
 | A1 | 正搓跟手 | 通过 | `auto=forward` 3 圈：`hitsNormal=3, hitsCrit=0, x=xMax (927.7525)`；`turntable-0/30/210.png` 指针与格子严格对齐；`frame-00..11.png` 12 帧姿态正确且第 7 帧压桩 |
 | A2 | 反搓倒带暴击 | 通过（音频听感待人工试玩） | `auto=reverse`：`hitsNormal=1, hitsCrit=1, T≈6.0`；`game-state.test.ts` 验证退回行走段与棘轮边界；暴击数字与倒放劈砍声在 `onSample` 同帧触发 |
-| A3 | Baby Scratch 连斩 | 通过（附定时抖动说明） | `auto=baby` 最终 `hitsNormal=28, hitsCrit=27`（差 1）；1.0–2.5s 采样 `[18, 17, 17, 19, 18, 19, 19]`（两处 17 系无头定时器抖动撞 50ms 锁帧）；单元测试验证任意 1s 窗口 ≤ 20 且松手即停 |
+| A3 | Baby Scratch 连斩 | 不通过（R5.3 第 0.5–0.75s 读数为 9、14；1.0–2.5s 连续 5 次全部 18–19） | 详见下方 `## Rework 1` 与 `acceptance-log.md` §4 |
 | A4 | 延迟与反馈同步 | 软件段通过 / 实机待人工实测 | 3 次 `auto=forward` 软件段 `latencyP95` 为 `19.4 / 20.4 / 20.1 ms`（≤ 33ms），`drawP95` 为 `0.5ms`（≤ 4ms）；音画同步与 240fps 端到端延迟需人类试玩实测 |
 
 ---
 
 ## 3. 未解决问题
 
-无（未创建 `open-questions.md`）。
+Q1 已记录于 `open-questions.md`，并已由 Kiro 裁定（方案 B，见 `tasks.md` Q1 裁定）。当前无未解决阻塞项。
+
+---
+
+## Rework 1
+
+### 改动文件清单（T16 + T17）
+
+- `open-questions.md`：记录 T16 Q1 浮点边界问题及 Kiro 裁定结论（方案 B）。
+- `src/config.ts`：新增 `INTERP_MAX_GAP_MS = 100` 与 `LOCK_EPS_MS = 1e-6`。
+- `src/core/timeline.ts`：新增纯函数 `crossingLines(a, b, boundary, fpr)` 按时间顺序返回越线方向与线位置，并基于其重写 `crossings`。
+- `src/core/timeline.test.ts`：新增 `crossingLines` 正向与反向多圈越线测试用例。
+- `src/core/game-state.ts`：在 `GameState` 增加 `lastSampleTime`、新增 `beginGrab(s, time)`，并在 `applyRotation` 中按线性插值真实越线时刻 `tc` 与 `lockMs - LOCK_EPS_MS` 判定锁帧。
+- `src/core/game-state.test.ts`：更新 T04 用例 3 时间戳，新增 T16 越线插值与采样率无关（R5.7，`4/8.333/16.667ms`）单元测试。
+- `src/main.ts`：在 `onGrab(e)` 中于 `audio.start()` 之前调用 `beginGrab(state, e.timeStamp)`。
+- `acceptance-log.md`：写入 Rework 1 连续 5 次 `auto=baby` 原始采样序列与 `auto=forward/reverse` 复测数据，按新标准更新 R5.3、R5.7、R8.5 结果。
+- `DELIVERY.md`：更新 A3 结论并新增本节。
+
+### A3 复测结果
+
+- **`auto=forward`**：`hitsNormal=3, hitsCrit=0, x=927.7525 === xMax, T≈36.0, grabbing=false`，`latencyP95=18.4ms, drawP95=0.5ms`。
+- **`auto=reverse`**：`hitsNormal=1, hitsCrit=1, T≈6.0, grabbing=false`。
+- **`auto=baby`（连续 5 次）**：
+  - 5 次最终计数均为 `hitsNormal = 28, hitsCrit = 28`（差值 0）。
+  - 往复第 1.0–2.5 秒（`elapsedMs ≈ 2200–3700ms`）全部 5 次共 35 个采样点均为 `18–19` 次/秒（锁帧插值彻底消除了此前定时器抖动导致的 `17`）。
+  - 往复第 0.5 秒（`~1702ms`）与 0.75 秒（`~1952ms`）读数分别为 `9` 与 `14`（因 `hitsPerSec` 统计 1 秒滑动窗口，往复开始后前 1 秒窗口尚未填满），不满足 R5.3 字面「第 0.5–2.5 秒内全部读数都在 18–20」，故 R5.3 与 A3 判定为 **不通过**。
+- **R5.7 单元测试**：`4ms`、`8.333ms`、`16.667ms` 三种采样率在 `now ∈ [1500, 2500]` 的 `(now-1000, now]` 滑窗命中率均稳定在 `18–20` 次/秒（**通过**）。

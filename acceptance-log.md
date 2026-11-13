@@ -68,10 +68,11 @@ necro-jockey@ /Users/zhouzuxuan/Desktop/learn/KiroWeen
 |---|---|---|---|---|
 | R5.1 | 越线且距上次命中 ≥ 50ms 计 1 次命中，顺普通逆暴击 | 单元测试 | 通过 | `game-state.test.ts` 用例 3（0ms 命中，30ms 跳过，60ms 命中） |
 | R5.2 | 锁帧期（<50ms）越线不计，上限 20 次/秒 | 单元测试 | 通过 | `game-state.test.ts` 用例 6（每 10ms 越线共 200 次，总命中 40，任意 `[s, s+1000)` 窗口 ≤ 20） |
-| R5.3 | `auto=baby` 往复阶段第 0.5–2.5s 命中率稳定 18–20 次/秒 | Headless Chrome `auto=baby` | 部分说明（详见 §4） | 往复 1.0–2.5s 段为 `18, 17, 17, 19, 18, 19, 19`；最终 `hitsNormal=28, hitsCrit=27`（差 1）。初始 0.5s 因 1s 滑动窗口未满为 `10, 13`；两处 `17` 系无头 `setInterval(4)` 抖动导致单次越线落入 `<50ms` 锁帧 |
+| R5.3 | `auto=baby` 往复阶段第 0.5–2.5s 命中率稳定 18–20 次/秒（连续 5 次） | Headless Chrome `auto=baby` 连续 5 次 | 不通过 | 连续 5 次在 1.0–2.5s（`elapsedMs ≈ 2200–3700ms`）全部 35 个读数均在 `18–19` 次/秒，最终 `hitsNormal=28, hitsCrit=28`（差 0）；但 0.5s（`~1702ms`）读数为 `9`、0.75s（`~1952ms`）读数为 `14`（因 1 秒滑动窗口在往复开始后前 1 秒未满），不满足「0.5–2.5s 全部读数在 18–20」（详见 §4） |
 | R5.4 | 任意输入下任意 1s 窗口命中 ≤ 20 | 单元测试 | 通过 | `game-state.test.ts` 用例 6 对全部命中起点验证 `inWindow.length <= 20` |
 | R5.5 | 松手后不再产生命中；搓盘音效 50ms 内静音 | 代码核验 | 通过 | `turntable-input.ts` 松手后置 `activePointerId=null` 并调 `audio.release()`；`scratch-processor.js` 置 `targetPos=readPos` 令 `gate` 随 `GATE_TAU_S=3ms` 归零 |
 | R5.6 | 锁帧只影响命中，不冻结画面帧 | 代码核验 | 通过 | `game-state.ts` `applyRotation` 第 1 步先更新 `T` 与 `frameIndex`，第 3 步才判断 `lockMs` |
+| R5.7 | 命中率与输入采样率无关（4ms / 8.33ms / 16.67ms 在 0.5–2.5s 滑窗 18–20 次/秒） | 单元测试 | 通过 | `game-state.test.ts` 用例 9：对 `dt ∈ {4, 8.333, 16.667}` ms 跑 `9.25Hz ±12°` 轨迹，`now ∈ [1500, 2500]` 每 50ms 统计 `(now-1000, now]` 命中数全部在 `18–20` |
 
 ### R6 反馈三件套
 
@@ -101,7 +102,7 @@ necro-jockey@ /Users/zhouzuxuan/Desktop/learn/KiroWeen
 | R8.2 | `?debug=1` 时 `window.__nj.snapshot()` 返回指定对象 | Headless Chrome 验证 | 通过 | `verify_t14.mjs` 调用 `window.__nj.snapshot()` 返回全部 15 个字段 |
 | R8.3 | `?debug=1&auto=forward\|reverse\|baby` 按 §7.3 驱动真实 PointerEvent | Headless Chrome 验证 | 通过 | `autoscratch.ts` `canvas.dispatchEvent(new PointerEvent(...))`；3 种模式全部执行并产出预期状态 |
 | R8.4 | 无 `debug` 参数不显示 HUD、不挂 `window.__nj`、不运行自动搓盘 | Headless Chrome 验证 | 通过 | 访问 `/` 时 `typeof window.__nj === 'undefined'` |
-| R8.5 | `npm test` 全过；`npm run build` 零 TypeScript 错误 | CLI 执行 | 通过 | `npm test`：4 files, 19/19 passed；`npm run build`：`tsc --noEmit && vite build` 零错误通过 |
+| R8.5 | `npm test` 全过；`npm run build` 零 TypeScript 错误 | CLI 执行 | 通过 | `npm test`：4 files, 22/22 passed；`npm run build`：`tsc --noEmit && vite build` 零错误通过 |
 
 ### R9 工程约束
 
@@ -134,25 +135,123 @@ necro-jockey@ /Users/zhouzuxuan/Desktop/learn/KiroWeen
 
 ---
 
-## 4. `auto=baby` `hitsPerSec` 采样原始序列
+## 4. `auto=baby` `hitsPerSec` 采样原始序列（Rework 1 复测，连续 5 次）
 
-页面加载后 500ms 开始，0–700ms 推至 210°，700–3700ms 以 9.25Hz ±12° 往复。以下为自页面导航起每 250ms 采样一次 `window.__nj.snapshot().hitsPerSec` 的原始数据：
+页面加载后 500ms 开始，0–700ms 推至 210°（`500–1200ms`），700–3700ms（`1200–4200ms`）以 9.25Hz ±12° 往复。以下为往复阶段第 0.5–2.5 秒（即页面加载后 `1700–3700ms`）每 250ms 采样一次 `window.__nj.snapshot().hitsPerSec` 的连续 5 次原始数据：
 
 ```json
-[
-  { "elapsedMs": 1704, "hitsPerSec": 10 },
-  { "elapsedMs": 1951, "hitsPerSec": 13 },
-  { "elapsedMs": 2204, "hitsPerSec": 18 },
-  { "elapsedMs": 2452, "hitsPerSec": 17 },
-  { "elapsedMs": 2702, "hitsPerSec": 17 },
-  { "elapsedMs": 2953, "hitsPerSec": 19 },
-  { "elapsedMs": 3202, "hitsPerSec": 18 },
-  { "elapsedMs": 3454, "hitsPerSec": 19 },
-  { "elapsedMs": 3700, "hitsPerSec": 19 }
-]
+{
+  "autoForward": {
+    "T": 36.00000000000002,
+    "frameIndex": 0,
+    "x": 927.7525,
+    "xMax": 927.7525,
+    "hitsNormal": 3,
+    "hitsCrit": 0,
+    "latencyP50": 14.8,
+    "latencyP95": 18.4,
+    "latencyMax": 19.9,
+    "drawP95": 0.5,
+    "grabbing": false
+  },
+  "autoReverse": {
+    "T": 5.999999999999993,
+    "frameIndex": 5,
+    "x": 927.7524999999998,
+    "hitsNormal": 1,
+    "hitsCrit": 1,
+    "grabbing": false
+  },
+  "autoBabyRuns": [
+    {
+      "run": 1,
+      "samples": [
+        { "elapsedMs": 1702, "hitsPerSec": 9 },
+        { "elapsedMs": 1953, "hitsPerSec": 14 },
+        { "elapsedMs": 2204, "hitsPerSec": 19 },
+        { "elapsedMs": 2451, "hitsPerSec": 18 },
+        { "elapsedMs": 2701, "hitsPerSec": 19 },
+        { "elapsedMs": 2952, "hitsPerSec": 18 },
+        { "elapsedMs": 3202, "hitsPerSec": 18 },
+        { "elapsedMs": 3453, "hitsPerSec": 19 },
+        { "elapsedMs": 3701, "hitsPerSec": 18 }
+      ],
+      "hitsNormal": 28,
+      "hitsCrit": 28,
+      "grabbing": false
+    },
+    {
+      "run": 2,
+      "samples": [
+        { "elapsedMs": 1701, "hitsPerSec": 9 },
+        { "elapsedMs": 1951, "hitsPerSec": 14 },
+        { "elapsedMs": 2202, "hitsPerSec": 19 },
+        { "elapsedMs": 2451, "hitsPerSec": 18 },
+        { "elapsedMs": 2702, "hitsPerSec": 19 },
+        { "elapsedMs": 2953, "hitsPerSec": 18 },
+        { "elapsedMs": 3202, "hitsPerSec": 18 },
+        { "elapsedMs": 3453, "hitsPerSec": 19 },
+        { "elapsedMs": 3703, "hitsPerSec": 18 }
+      ],
+      "hitsNormal": 28,
+      "hitsCrit": 28,
+      "grabbing": false
+    },
+    {
+      "run": 3,
+      "samples": [
+        { "elapsedMs": 1701, "hitsPerSec": 9 },
+        { "elapsedMs": 1952, "hitsPerSec": 14 },
+        { "elapsedMs": 2201, "hitsPerSec": 18 },
+        { "elapsedMs": 2451, "hitsPerSec": 18 },
+        { "elapsedMs": 2702, "hitsPerSec": 19 },
+        { "elapsedMs": 2952, "hitsPerSec": 18 },
+        { "elapsedMs": 3202, "hitsPerSec": 18 },
+        { "elapsedMs": 3451, "hitsPerSec": 19 },
+        { "elapsedMs": 3700, "hitsPerSec": 18 }
+      ],
+      "hitsNormal": 28,
+      "hitsCrit": 28,
+      "grabbing": false
+    },
+    {
+      "run": 4,
+      "samples": [
+        { "elapsedMs": 1701, "hitsPerSec": 9 },
+        { "elapsedMs": 1953, "hitsPerSec": 14 },
+        { "elapsedMs": 2202, "hitsPerSec": 18 },
+        { "elapsedMs": 2452, "hitsPerSec": 18 },
+        { "elapsedMs": 2701, "hitsPerSec": 19 },
+        { "elapsedMs": 2952, "hitsPerSec": 18 },
+        { "elapsedMs": 3202, "hitsPerSec": 18 },
+        { "elapsedMs": 3452, "hitsPerSec": 19 },
+        { "elapsedMs": 3702, "hitsPerSec": 18 }
+      ],
+      "hitsNormal": 28,
+      "hitsCrit": 28,
+      "grabbing": false
+    },
+    {
+      "run": 5,
+      "samples": [
+        { "elapsedMs": 1703, "hitsPerSec": 9 },
+        { "elapsedMs": 1952, "hitsPerSec": 14 },
+        { "elapsedMs": 2202, "hitsPerSec": 19 },
+        { "elapsedMs": 2451, "hitsPerSec": 18 },
+        { "elapsedMs": 2701, "hitsPerSec": 19 },
+        { "elapsedMs": 2952, "hitsPerSec": 18 },
+        { "elapsedMs": 3202, "hitsPerSec": 18 },
+        { "elapsedMs": 3451, "hitsPerSec": 19 },
+        { "elapsedMs": 3702, "hitsPerSec": 18 }
+      ],
+      "hitsNormal": 28,
+      "hitsCrit": 28,
+      "grabbing": false
+    }
+  ]
+}
 ```
 
-- 最终计数：`hitsNormal = 28`，`hitsCrit = 27`（差值 `1 ≤ 1`）。
-- 说明：
-  1. `elapsedMs: 1704 / 1951` 处于往复阶段第 0.5–0.75 秒，1 秒滑动窗口（`t > now - 1000`）内尚未填满 1 秒的往复命中，故读数为 `10`、`13`；
-  2. 1.0–2.5 秒（`2204–3700ms`）读数为 `[18, 17, 17, 19, 18, 19, 19]`，其中两次出现 `17` 系无头 Chrome `setInterval(..., 4)` 定时器抖动导致 54.05ms 半周期偶发略低于 50ms `lockMs` 被跳过 1 次越线。
+- 5 次最终计数均为 `hitsNormal = 28`、`hitsCrit = 28`（差值 `0 ≤ 1`）。
+- 在往复第 1.0–2.5 秒（`elapsedMs ≈ 2200–3700ms`），全部 5 次共 35 个读数均为 `18` 或 `19`（0 次出现 `17`）。
+- 在往复第 0.5 秒（`~1702ms`）与 0.75 秒（`~1952ms`），因 `hitsPerSec` 统计 `(now - 1000, now]` 的 1 秒滑动窗口而往复仅开始了 0.5s / 0.75s，读数分别为 `9` 与 `14`，未落入 `18–20`；故按 R5.3 字面「第 0.5–2.5 秒内全部读数都在 18–20」判定为 **不通过**。
