@@ -1,9 +1,44 @@
 import { AudioEngine } from './audio/audio-engine';
-import { applyRotation, createGameState, setBounds } from './core/game-state';
+import {
+  applyRotation,
+  createGameState,
+  hitsPerSecond,
+  setBounds,
+} from './core/game-state';
+import {
+  startAutoScratch,
+  type AutoScratchMode,
+} from './debug/autoscratch';
+import { DebugHud } from './debug/hud';
+import { LatencyMeter } from './debug/latency';
 import { attachTurntableInput } from './input/turntable-input';
 import { DamageNumbers } from './render/damage-numbers';
 import { computeLayout, type Layout } from './render/layout';
 import { draw, getMuteButtonRect } from './render/renderer';
+
+declare global {
+  interface Window {
+    __nj?: {
+      snapshot(): {
+        theta: number;
+        T: number;
+        frameIndex: number;
+        x: number;
+        xMin: number;
+        xMax: number;
+        hitsNormal: number;
+        hitsCrit: number;
+        hitsPerSec: number;
+        latencyP50: number;
+        latencyP95: number;
+        latencyMax: number;
+        drawP95: number;
+        audioDriftFrames: number | null;
+        grabbing: boolean;
+      };
+    };
+  }
+}
 
 const canvasEl = document.getElementById('game') as HTMLCanvasElement | null;
 if (!canvasEl) {
@@ -22,6 +57,36 @@ let layout: Layout = computeLayout(window.innerWidth, window.innerHeight);
 const state = createGameState(layout);
 const audio = new AudioEngine();
 const damageNumbers = new DamageNumbers();
+
+const params = new URLSearchParams(window.location.search);
+const isDebug = params.get('debug') === '1';
+const latency = isDebug ? new LatencyMeter() : null;
+const hud = isDebug ? new DebugHud() : null;
+
+if (isDebug && latency) {
+  window.__nj = {
+    snapshot() {
+      const stats = latency.stats();
+      return {
+        theta: state.theta,
+        T: state.T,
+        frameIndex: state.frameIndex,
+        x: state.x,
+        xMin: state.xMin,
+        xMax: state.xMax,
+        hitsNormal: state.hitsNormal,
+        hitsCrit: state.hitsCrit,
+        hitsPerSec: hitsPerSecond(state, performance.now()),
+        latencyP50: stats.p50,
+        latencyP95: stats.p95,
+        latencyMax: stats.max,
+        drawP95: stats.drawP95,
+        audioDriftFrames: audio.driftFrames,
+        grabbing: state.grabbing,
+      };
+    },
+  };
+}
 
 function resize(): void {
   const dpr = window.devicePixelRatio || 1;
@@ -52,8 +117,9 @@ attachTurntableInput(canvas, () => layout, {
       audio.playHit(hit.crit);
     }
   },
-  onSampleBatchEnd(): void {
+  onSampleBatchEnd(time: number): void {
     audio.setTarget(state.T);
+    latency?.markInput(time);
   },
   onRelease(): void {
     state.grabbing = false;
@@ -73,8 +139,27 @@ window.addEventListener('keydown', (e: KeyboardEvent) => {
   }
 });
 
+if (isDebug) {
+  const autoParam = params.get('auto');
+  if (
+    autoParam === 'forward' ||
+    autoParam === 'reverse' ||
+    autoParam === 'baby'
+  ) {
+    startAutoScratch(canvas, () => layout, autoParam as AutoScratchMode);
+  }
+}
+
 function frame(now: number): void {
-  draw(ctx, layout, state, damageNumbers, audio, now);
+  if (latency && hud) {
+    const t0 = performance.now();
+    draw(ctx, layout, state, damageNumbers, audio, now);
+    hud.draw(ctx, state, audio, latency, now);
+    const drawMs = performance.now() - t0;
+    latency.markFrameDrawn(drawMs);
+  } else {
+    draw(ctx, layout, state, damageNumbers, audio, now);
+  }
   requestAnimationFrame(frame);
 }
 
