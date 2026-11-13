@@ -137,7 +137,7 @@ export function hitsPerSecond(s: GameState, now: number): number;
      `tc = s.lastSampleTime + (line − a) / (b − a) × (time − s.lastSampleTime)`；
    - 否则 `tc = time`。
    然后：
-   - 若 `tc − s.lastHitTime < lockMs(50)`：跳过（锁帧期）。
+   - 若 `tc − s.lastHitTime < lockMs(50) − LOCK_EPS_MS`：跳过（锁帧期）。`LOCK_EPS_MS = 1e-6`，只用于吸收浮点误差，使间隔恰为 50ms 的越线算命中。
    - 否则：`crit = dir === -1`；`damage = base × (crit ? reverseMult : forwardMult)`；
      `s.lastHitTime = tc`；计数 +1；`hitTimes.push(tc)`；加入返回数组（`HitEvent.time = tc`）。
    理由：锁帧按「真实越线时刻」判定，与输入采样率（60/120/240Hz、定时器抖动）无关。
@@ -427,6 +427,7 @@ export const FOLLOW_TAU_S = 0.010, GATE_TAU_S = 0.003, GATE_SPEED_FULL = 0.3;
 export const DAMAGE_NUMBER_MS = 600, DAMAGE_POOL = 32;
 export const LOOP_GAIN = 0.2;
 export const INTERP_MAX_GAP_MS = 100;    // 相邻输入样本间隔超过此值视为停顿，不做越线时刻插值
+export const LOCK_EPS_MS = 1e-6;         // 锁帧比较的浮点容差（Q1 裁定）
 ```
 
 扇区相关数值（base、mult、lockMs、boundary）以 `BONE_SAW_SECTOR` 为唯一来源；`config.ts` 中同名常量用于非扇区逻辑，两处数值必须一致，
