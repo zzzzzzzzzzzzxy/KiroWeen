@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Necro-Jockey</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        overflow: hidden;
+        overscroll-behavior: none;
+      }
+      #game {
+        display: block;
+        width: 100vw;
+        height: 100dvh;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
