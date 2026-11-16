@@ -3,9 +3,11 @@ import { sectionAt, sectionProgress } from '../slice/chart';
 import { stakeHp, type RoundState } from '../slice/round';
 import type { HitJudgementResult, Judgement } from '../slice/scoring';
 import {
+  ATTRIBUTION,
   BANNER_MS,
   JUDGE_TEXT_MS,
   POP_MS,
+  RESULT_LOCK_MS,
   SHAKE_MS,
   SHAKE_PX,
   STAKE_FLASH_MS,
@@ -286,5 +288,64 @@ export class SliceHud {
       ctx.fillText(msg, W / 2, bfH * 0.35);
       ctx.restore();
     }
+  }
+
+  drawResult(
+    ctx: CanvasRenderingContext2D,
+    layout: Layout,
+    round: RoundState,
+    now: number,
+  ): void {
+    const { W, bfH } = layout;
+    ctx.save();
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+    ctx.fillRect(0, 0, W, bfH);
+
+    const title =
+      round.outcome === 'win'
+        ? '胜！受击桩已粉碎'
+        : `败…受击桩还剩 ${Math.round(stakeHp(round))}`;
+    const titleColor = round.outcome === 'win' ? '#ffcc33' : '#ff5a5a';
+
+    const titleSize = fs(0.09, layout);
+    const bodySize = fs(0.05, layout);
+    const lineGap = Math.round(bodySize * 1.45);
+    const showRetry = now - round.resultSincePerf >= RESULT_LOCK_MS;
+
+    const lines = [
+      `分数 ${Math.round(round.score.score)}`,
+      `最大连击 ${round.score.maxCombo}`,
+      `Perfect ${round.score.counts.perfect} / Good ${round.score.counts.good} / Miss ${round.score.counts.miss}（判拍点 22）`,
+    ];
+
+    const totalH = titleSize + 16 + lines.length * lineGap + (showRetry ? lineGap : 0);
+    let y = Math.max(16, (bfH - 28 - totalH) / 2);
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = titleColor;
+    const fittedTitle = fitFont(ctx, title, titleSize, W - 24, true);
+    ctx.fillText(title, W / 2, y);
+    y += fittedTitle + 16;
+
+    ctx.fillStyle = '#ffffff';
+    for (let i = 0; i < lines.length; i++) {
+      fitFont(ctx, lines[i], bodySize, W - 24, false);
+      ctx.fillText(lines[i], W / 2, y);
+      y += lineGap;
+    }
+
+    if (showRetry) {
+      ctx.fillStyle = '#ffcc33';
+      fitFont(ctx, '按住唱片再来一局', bodySize, W - 24, true);
+      ctx.fillText('按住唱片再来一局', W / 2, y);
+    }
+
+    // 底部 8px 署名
+    ctx.fillStyle = '#888888';
+    ctx.textBaseline = 'bottom';
+    fitFont(ctx, ATTRIBUTION, fs(0.028, layout), W - 24, false);
+    ctx.fillText(ATTRIBUTION, W / 2, bfH - 8);
+    ctx.restore();
   }
 }

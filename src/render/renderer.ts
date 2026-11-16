@@ -111,4 +111,9 @@ export function draw(
       ctx.fillText(hint, 12, layout.bfH - 10);
     }
   }
+
+  // 6. 结算浮层
+  if (sliceHud && round && round.phase === 'result') {
+    sliceHud.drawResult(ctx, layout, round, now);
+  }
 }

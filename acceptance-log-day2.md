@@ -27,3 +27,8 @@
 - Day 1 自动模式回归：`auto=forward`（`T=36.0`、`hitsNormal=3`、`x=xMax`、`latencyP95=21.8ms`、`drawP95=0.60ms`）、`auto=reverse`（`T=6.0`、`hitsNormal=1`、`hitsCrit=1`、`drawP95=1.50ms`）、`auto=baby`（`drawP95=3.20ms` ≤ `4ms`）。
 - 截图验收：已保存 `acceptance/day2/section-1.png`..`section-4.png`（1280×720）及 `portrait-section-1.png`..`portrait-section-4.png`（390×844），进度条、段落名、分数、连击、破坏值条及提示文字完整可见、无截断出屏。
 - 抖动期间转盘静止检查：在 `perfect` 命中触发抖动后，连续两帧对转盘区 `ctx.getImageData(0, bfH, 1280, 720 - bfH)` 逐字节比对，1,546,240 字节中 `diffBytes = 0`。
+
+## S07 结算浮层和重开
+
+- 结算浮层截图：已保存 `acceptance/day2/result-win.png`、`result-lose.png`、`portrait-result-win.png`、`portrait-result-lose.png`；390×844 下胜负标题、分数、最大连击、Perfect/Good/Miss、重开提示及 CC BY 4.0 署名完整可见。
+- 重开验收：CDP trusted 输入在结算 1.2s 后抓唱片，成功重开新一局（`round: playing 121ms | section: open`, `score: 0`）。（0.5s 不重开锁将在 S08 补齐 `snapshot()` 字段后一并读数确认。）
