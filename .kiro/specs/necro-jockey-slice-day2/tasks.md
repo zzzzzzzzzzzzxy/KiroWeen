@@ -34,13 +34,13 @@
   - 这一步只加载、解码、测首拍，不播放（播放在 S05 开局时接入）。
 - 测试用例（必须全部写出并通过）：
   1. `sliceMono`：双声道 `[1,1,…]` 和 `[−1,−1,…]` 平均为 0；44100 → 48000 重采样后长度 = `round(durS × 48000)`；在 `startS` 处的第一个值等于源数据对应位置。
-  2. `findOnset`：合成 44100Hz 静音，在 1.2345s 处放一个 5ms 的方波脉冲，`findOnset(x, 44100, 1.2, 100)` 与 1.2345 相差 ≤ 0.002。
+  2. `findOnset`：合成 44100Hz 静音，在 1.2345s 处放一个 5ms 的方波脉冲，`findOnset(x, 44100, 1.2, 100)` 与 1.2345 相差 ≤ 0.003（Q2 裁定）。
   3. `sha256Hex(new TextEncoder().encode('abc').buffer)` === `ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad`。
   4. `FakeRoundClock`：`startPerf = 1000 + START_LEAD_MS`，`toRoundMs(1100) === 0`，`toRoundMs(2100) === 1000`。
   5. `ClockJitterMeter`：每帧 perf 与 round 都 +16.7 时 p95 = 0；其中一帧 round 多 +8 时 p95 ≥ 8（窗口 ≤ 20 帧时）。
 - 完成标准：
   - 测试通过，回归门通过。
-  - 浏览器打开 `?debug=1`，控制台除 design.md §3.2 的 `console.info` 外没有输出；把 `measuredDownbeatS` 写进 `acceptance-log-day2.md` 的 S01 小节，满足 `|measuredDownbeatS − 73.845| ≤ 0.005`。不满足时停下写 open-questions.md。
+  - 浏览器打开 `?debug=1`，控制台除 design.md §3.2 的 `console.info` 外没有输出；把 `measuredDownbeatS` 写进 `acceptance-log-day2.md` 的 S01 小节，满足 `|measuredDownbeatS − 73.860| ≤ 0.010`（Q3 裁定）。不满足时停下写 open-questions.md。
   - 把 sha256 改错一位重新跑一次，确认控制台有 1 行错误、页面仍可搓盘，然后改回来（不提交改错的版本）。
 
 ## S02 音频图：音乐、闪避、搓盘音色
@@ -179,6 +179,19 @@
 - 完成标准：回归门全部通过；两个文件齐全；`git status` 干净。
 
 ---
+
+## 裁定记录
+
+### Q2 裁定（S01，findOnset 测试容差）：方案 A
+
+- 原因：spec 的问题。10ms 窗口、1ms 步长下，5ms 脉冲的起音最多只能定位到约 2.5ms，原来的 ≤ 0.002 定得过紧。
+- 改动：design.md §3.4 写明窗口是居中的 `[t − 5ms, t + 5ms)`、并列时取较早的；S01 用例 2 容差改为 ≤ 0.003。agy 现有的居中窗口实现符合，不用改算法。
+
+### Q3 裁定（S01，浏览器首拍偏差 21ms）：方案 A 的变体，常量由 Kiro 改
+
+- 原因：spec 的问题。Kiro 最初的 73.845 用的是前向窗口的离线测量，口径与 `findOnset` 不同。Kiro 已在 Chrome 里复测：解码长度与 afconvert 相同，没有额外延迟；单点起音 73.866s，64 拍网格拟合 73.860s。
+- 改动：`EXCERPT_OFFSET_S = 73.860`（design.md §3.5、§9）；S01 验收改为 `|measuredDownbeatS − 73.860| ≤ 0.010`；requirements R11.2、B1 同步。
+- agy：把 `slice-config.ts` 里的常量按 §9 改成 73.860，在 open-questions.md 的 Q2、Q3 末尾各加一行「已由 Kiro 裁定：见 tasks.md」，然后继续 S01。
 
 ## open-questions.md 格式
 

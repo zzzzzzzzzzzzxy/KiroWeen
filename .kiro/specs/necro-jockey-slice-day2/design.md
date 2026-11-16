@@ -122,7 +122,8 @@ chop / chopReversed ────┘
 export function sliceMono(channels: Float32Array[], srcRate: number, startS: number, durS: number, dstRate: number): Float32Array;
 
 /** 在 [aroundS − searchMs, aroundS + searchMs] 内找最强的起音时刻（秒）。
- *  能量包络：1ms 步长、10ms 窗口的 RMS；起音强度 = max(0, env[i] − env[i − 3])；返回强度最大的 env 时刻。 */
+ *  能量包络：1ms 步长；env(t) = 居中窗口 [t − 5ms, t + 5ms) 的 RMS；
+ *  起音强度 = max(0, env(t) − env(t − 3ms))；返回强度最大的 t（相同取较早的）。 */
 export function findOnset(mono: Float32Array, rate: number, aroundS: number, searchMs: number): number;
 
 export function sha256Hex(buf: ArrayBuffer): Promise<string>;
@@ -131,11 +132,11 @@ export function sha256Hex(buf: ArrayBuffer): Promise<string>;
 ### 3.5 选段和首拍
 
 - 选段：第 41 小节起 30 秒。名义值 `40 × 240 / 130 = 73.846s`。
-- Kiro 已经离线实测（macOS `afconvert` 解码成 44.1kHz 单声道，再用和 `findOnset` 相同的包络算法）：
-  - 73.846s 附近 ±400ms 内最强的起音在 73.849s；
-  - 用 130 BPM 网格对 64 拍的起音强度做拟合，最优偏移在名义值 −1ms 处。
-- 所以 `EXCERPT_OFFSET_S = 73.845`。
-- 浏览器解码 mp3 时，开头可能多出或去掉几十毫秒的编码器延迟。S01 必须在浏览器里用 `findOnset` 测一次，结果写进验收记录：`|measuredDownbeatS − 73.845| ≤ 0.005`。超出时**不要**自己改常量，写进 `open-questions.md` 并停下。
+- Kiro 用 Chrome 的 `OfflineAudioContext.decodeAudioData` 实测（Q3 裁定）。解码长度 9,607,006 采样，与 macOS `afconvert` 相同，没有额外的编码器延迟：
+  - 名义值 ±100ms 内单点最强起音（`findOnset`）在 73.866s；
+  - 用 130 BPM 网格对 64 拍的起音强度做拟合，最优偏移在名义值 +13 ～ +17ms，取 +14ms。
+- 所以 `EXCERPT_OFFSET_S = 73.860`（网格拟合比单点起音稳）。最初写的 73.845 来自前向窗口的离线测量，口径与 `findOnset` 不同，作废。
+- S01 在浏览器里用 `findOnset` 测一次，写进验收记录：`|measuredDownbeatS − 73.860| ≤ 0.010`。容差 10ms 是因为单点起音和网格拟合在 Chrome 里差 6ms；它远小于 Perfect 窗口 ±40ms。超出时**不要**自己改常量，写进 `open-questions.md` 并停下。
 
 ## 4. 节拍网格和段落（`src/slice/chart.ts`）
 
@@ -361,7 +362,7 @@ export const BEAT_MS = 60000 / BPM;
 export const BAR_MS = 4 * BEAT_MS;
 export const ROUND_MS = 30000;
 export const START_LEAD_MS = 100;
-export const EXCERPT_OFFSET_S = 73.845;
+export const EXCERPT_OFFSET_S = 73.860;
 export const SONG_SHA256 = '0e39d5aea608dea7b3ca041c1999d33db98f0747b9062eac1757bb299b95b7e9';
 export const SONG_URL = '/audio/in-a-heartbeat.mp3';
 export const ATTRIBUTION = 'Music: "In a Heartbeat" Kevin MacLeod (incompetech.com) · CC BY 4.0';
