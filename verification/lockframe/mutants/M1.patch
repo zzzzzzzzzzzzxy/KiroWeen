@@ -1,0 +1,20 @@
+diff --git a/src/core/timeline.ts b/src/core/timeline.ts
+index 766ffdb..ae265d7 100644
+--- a/src/core/timeline.ts
++++ b/src/core/timeline.ts
+@@ -28,13 +28,13 @@ export function crossingLines(
+   if (a === b) return [];
+   const result: Array<{ dir: 1 | -1; line: number }> = [];
+   if (b > a) {
+-    const kStart = Math.floor((a - boundary) / fpr) + 1;
++    const kStart = Math.ceil((a - boundary) / fpr);
+     const kEnd = Math.floor((b - boundary) / fpr);
+     for (let k = kStart; k <= kEnd; k++) {
+       result.push({ dir: 1, line: boundary + fpr * k });
+     }
+   } else {
+-    const kStart = Math.floor((b - boundary) / fpr) + 1;
++    const kStart = Math.ceil((b - boundary) / fpr);
+     const kEnd = Math.floor((a - boundary) / fpr);
+     for (let k = kEnd; k >= kStart; k--) {
+       result.push({ dir: -1, line: boundary + fpr * k });

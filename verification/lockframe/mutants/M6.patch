@@ -1,0 +1,12 @@
+diff --git a/src/core/game-state.ts b/src/core/game-state.ts
+index af7d51a..5ef7348 100644
+--- a/src/core/game-state.ts
++++ b/src/core/game-state.ts
+@@ -132,7 +132,6 @@ export function applyRotation(
+       s.hitTimes[writeIdx++] = s.hitTimes[i];
+     }
+   }
+-  s.hitTimes.length = writeIdx;
+ 
+   return hits;
+ }

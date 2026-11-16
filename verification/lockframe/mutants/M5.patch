@@ -1,0 +1,17 @@
+diff --git a/src/core/game-state.ts b/src/core/game-state.ts
+index af7d51a..39bf8bc 100644
+--- a/src/core/game-state.ts
++++ b/src/core/game-state.ts
+@@ -90,11 +90,7 @@ export function applyRotation(
+   const b = (s.T = thetaToT(s.theta, fpr));
+   s.frameIndex = frameIndexOf(b, fpr);
+ 
+-  s.x = clamp(
+-    s.x + walkOverlap(a, b, WALK_FRAMES, fpr) * s.stridePx,
+-    s.xMin,
+-    s.xMax,
+-  );
++  s.x = s.x + walkOverlap(a, b, WALK_FRAMES, fpr) * s.stridePx;
+ 
+   const hits: HitEvent[] = [];
+   const dt = time - s.lastSampleTime;
