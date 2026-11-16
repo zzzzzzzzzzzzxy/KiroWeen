@@ -32,3 +32,10 @@
 
 - 结算浮层截图：已保存 `acceptance/day2/result-win.png`、`result-lose.png`、`portrait-result-win.png`、`portrait-result-lose.png`；390×844 下胜负标题、分数、最大连击、Perfect/Good/Miss、重开提示及 CC BY 4.0 署名完整可见。
 - 重开验收：CDP trusted 输入在结算 1.2s 后抓唱片，成功重开新一局（`round: playing 121ms | section: open`, `score: 0`）。（0.5s 不重开锁将在 S08 补齐 `snapshot()` 字段后一并读数确认。）
+
+## S08 调试和自动验收扩展
+
+- `auto=round-good` 连续 5 次：全部 `outcome: "win"`、`roundPhase: "result"`、`roundMs: 17764.9–17765.1ms`（< `30000`）、`score: 1208`、`maxCombo: 67`、`judgeCounts: { perfect: 12, good: 0, early: 0, block: 8, chain: 55, miss: 0 }`（`endRoundMs` 前 12 个判拍点全部 Perfect、8 次格挡、0 Miss、0 Early）。
+- `auto=round-idle` 连续 5 次：全部 `outcome: "lose"`、`roundPhase: "result"`、`score: 0`、`judgeCounts.miss: 22`。
+- 无 `?debug=1` 时：`typeof window.__nj === "undefined"`。
+- 结算重开锁：`result` 后 0.5s 内抓唱片保持 `roundPhase: "result"`，1.5s 后抓唱片重开（见 S07/S08 实测）。

@@ -1,11 +1,20 @@
 import type { Layout } from '../render/layout';
+import { roundGoodT } from '../slice/auto-paths';
+import { START_LEAD_MS } from '../slice/slice-config';
 
-export type AutoScratchMode = 'forward' | 'reverse' | 'baby';
+export type AutoScratchMode =
+  | 'forward'
+  | 'reverse'
+  | 'baby'
+  | 'round-good'
+  | 'round-idle';
 
 interface ModeSpec {
   duration: number;
   phiDeg: (t: number) => number;
 }
+
+const LEAD_S = START_LEAD_MS / 1000;
 
 const MODE_SPECS: Record<AutoScratchMode, ModeSpec> = {
   forward: {
@@ -22,6 +31,14 @@ const MODE_SPECS: Record<AutoScratchMode, ModeSpec> = {
       t <= 0.7
         ? (210 * t) / 0.7
         : 210 + 12 * Math.sin(2 * Math.PI * 9.25 * (t - 0.7)),
+  },
+  'round-good': {
+    duration: LEAD_S + 30.2,
+    phiDeg: (t) => 30 * roundGoodT(t - LEAD_S),
+  },
+  'round-idle': {
+    duration: LEAD_S + 30.2,
+    phiDeg: () => 0,
   },
 };
 

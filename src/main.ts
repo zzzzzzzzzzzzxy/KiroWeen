@@ -18,7 +18,7 @@ import { DamageNumbers } from './render/damage-numbers';
 import { computeLayout, type Layout } from './render/layout';
 import { draw, getMuteButtonRect } from './render/renderer';
 import { SliceHud } from './render/slice-hud';
-import { sectionAt } from './slice/chart';
+import { sectionAt, type SectionId } from './slice/chart';
 import {
   AudioRoundClock,
   ClockJitterMeter,
@@ -29,9 +29,12 @@ import {
   canStartRound,
   createRound,
   onRoundHit,
+  stakeHp,
   startRound,
   tickRound,
+  type RoundPhase,
 } from './slice/round';
+import type { Judgement } from './slice/scoring';
 import { START_LEAD_MS } from './slice/slice-config';
 
 declare global {
@@ -53,6 +56,19 @@ declare global {
         drawP95: number;
         audioDriftFrames: number | null;
         grabbing: boolean;
+        score: number;
+        combo: number;
+        maxCombo: number;
+        section: SectionId | null;
+        stakeHp: number;
+        roundPhase: RoundPhase;
+        outcome: 'win' | 'lose' | null;
+        roundMs: number;
+        judgeCounts: Record<Judgement, number>;
+        clockKind: 'real' | 'fake';
+        songClockErrP95: number | null;
+        measuredDownbeatS: number | null;
+        peakDbfs: number | null;
       };
     };
   }
@@ -83,10 +99,12 @@ const autoParam = isDebug ? params.get('auto') : null;
 const round = createRound();
 let clock: RoundClock = new FakeRoundClock(0);
 let clockKind: 'real' | 'fake' = 'fake';
+let measuredDownbeatS: number | null = null;
 const jitterMeter = new ClockJitterMeter();
 void loadSong(isDebug).then((loaded) => {
   sliceHud.songLoading = false;
   if (loaded) {
+    measuredDownbeatS = loaded.measuredDownbeatS;
     audio.setSong(loaded.buffer);
   }
 });
@@ -97,6 +115,12 @@ if (isDebug && latency) {
   window.__nj = {
     snapshot() {
       const stats = latency.stats();
+      const curRoundMs =
+        round.phase === 'playing'
+          ? clock.toRoundMs(performance.now())
+          : round.phase === 'result'
+            ? round.endRoundMs
+            : 0;
       return {
         theta: state.theta,
         T: state.T,
@@ -113,6 +137,19 @@ if (isDebug && latency) {
         drawP95: stats.drawP95,
         audioDriftFrames: audio.driftFrames,
         grabbing: state.grabbing,
+        score: Math.round(round.score.score),
+        combo: round.score.combo,
+        maxCombo: round.score.maxCombo,
+        section: round.phase === 'ready' ? null : sectionAt(curRoundMs),
+        stakeHp: Math.round(stakeHp(round)),
+        roundPhase: round.phase,
+        outcome: round.outcome,
+        roundMs: curRoundMs,
+        judgeCounts: { ...round.score.counts },
+        clockKind,
+        songClockErrP95: jitterMeter.p95(),
+        measuredDownbeatS,
+        peakDbfs: audio.peakDbfs,
       };
     },
   };
@@ -211,7 +248,9 @@ if (isDebug) {
   if (
     autoParam === 'forward' ||
     autoParam === 'reverse' ||
-    autoParam === 'baby'
+    autoParam === 'baby' ||
+    autoParam === 'round-good' ||
+    autoParam === 'round-idle'
   ) {
     startAutoScratch(canvas, () => layout, autoParam as AutoScratchMode);
   }
@@ -243,6 +282,7 @@ function frame(now: number): void {
       roundMs,
       clockKind,
       jitterP95: jitterMeter.p95(),
+      measuredDownbeatS,
     });
     const drawMs = performance.now() - t0;
     latency.markFrameDrawn(drawMs);

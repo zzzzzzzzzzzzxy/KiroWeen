@@ -9,6 +9,7 @@ export interface HudRoundInfo {
   roundMs: number;
   clockKind: 'real' | 'fake';
   jitterP95: number | null;
+  measuredDownbeatS: number | null;
 }
 
 export class DebugHud {
@@ -62,13 +63,16 @@ export class DebugHud {
     ];
 
     if (roundInfo) {
-      const { round, roundMs, clockKind, jitterP95 } = roundInfo;
+      const { round, roundMs, clockKind, jitterP95, measuredDownbeatS } =
+        roundInfo;
       const sec = sectionAt(roundMs);
       const jitterStr = jitterP95 !== null ? jitterP95.toFixed(2) : 'null';
+      const dbStr =
+        measuredDownbeatS !== null ? measuredDownbeatS.toFixed(3) : 'null';
       lines.push(
         `round: ${round.phase} ${roundMs.toFixed(0)}ms | section: ${sec ?? 'null'}`,
         `score: ${Math.round(round.score.score)} combo: ${round.score.combo} stake: ${Math.round(stakeHp(round))}`,
-        `clock: ${clockKind} jitterP95: ${jitterStr}ms`,
+        `clock: ${clockKind} jitterP95: ${jitterStr}ms | downbeat: ${dbStr}s`,
       );
     }
 
