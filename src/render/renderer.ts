@@ -1,6 +1,8 @@
 import type { GameState } from '../core/game-state';
+import type { RoundState } from '../slice/round';
 import type { DamageNumbers } from './damage-numbers';
 import type { Layout } from './layout';
+import { fitFont, fs, type SliceHud } from './slice-hud';
 import { drawTurntable } from './turntable-view';
 import { drawZombie } from './zombie-frames';
 
@@ -24,6 +26,7 @@ export function drawBattlefield(
   ctx: CanvasRenderingContext2D,
   layout: Layout,
   state: { frameIndex: number; x: number },
+  stumpFlashing = false,
 ): void {
   const { W, bfH, groundY, Hz, stump } = layout;
 
@@ -35,7 +38,7 @@ export function drawBattlefield(
   ctx.fillRect(0, groundY, W, bfH - groundY);
 
   // 2. 受击桩
-  ctx.fillStyle = '#6b6b6b';
+  ctx.fillStyle = stumpFlashing ? '#ffffff' : '#6b6b6b';
   ctx.fillRect(stump.x, stump.y, stump.w, stump.h);
 
   // 3. 僵尸
@@ -49,17 +52,29 @@ export function draw(
   damageNumbers: DamageNumbers,
   audio: { readonly musicMuted: boolean },
   now: number,
+  sliceHud?: SliceHud,
+  round?: RoundState,
+  roundMs = 0,
 ): void {
-  // 1-3. 战场背景、地面、受击桩、僵尸
-  drawBattlefield(ctx, layout, state);
+  const shake = sliceHud ? sliceHud.getShakeOffset(now) : { x: 0, y: 0 };
+  const flashing = sliceHud ? sliceHud.isStumpFlashing(now) : false;
 
-  // 4. 伤害数字
+  // 1. 战场层（受抖动影响，裁剪在战场区域内）+ 伤害数字
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, layout.W, layout.bfH);
+  ctx.clip();
+  if (shake.x !== 0 || shake.y !== 0) {
+    ctx.translate(shake.x, shake.y);
+  }
+  drawBattlefield(ctx, layout, state, flashing);
   damageNumbers.draw(ctx, layout, now);
+  ctx.restore();
 
-  // 5-8. 转盘区背景、唱片、中圈刻度、判定指针
+  // 2. 转盘层（不受抖动影响）
   drawTurntable(ctx, layout, state.theta);
 
-  // 9. 伴奏按钮（右上角，战场内，120 × 36 CSS px，距边 12px）
+  // 3. 音乐按钮（右上角，战场内，120 × 36 CSS px，距边 12px）
   const btn = getMuteButtonRect(layout);
   ctx.fillStyle = '#333';
   ctx.fillRect(btn.x, btn.y, btn.w, btn.h);
@@ -77,14 +92,23 @@ export function draw(
     btn.y + btn.h / 2,
   );
 
-  // 10. 提示文字（战场左下角，14px #999）
-  ctx.fillStyle = '#999';
-  ctx.font = '14px sans-serif';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'bottom';
-  ctx.fillText(
-    '按住中圈搓盘：顺时针=前进  逆时针=倒带暴击  判定线来回搓=连斩',
-    12,
-    layout.bfH - 10,
-  );
+  // 4. 切片 HUD
+  if (sliceHud && round) {
+    sliceHud.draw(ctx, layout, round, roundMs, now);
+  }
+
+  // 5. 提示文字（战场左下角）
+  if (!round || round.phase !== 'result') {
+    const hint =
+      sliceHud && round
+        ? sliceHud.getHintText(round, roundMs)
+        : '按住中圈搓盘：顺时针=前进  逆时针=倒带暴击  判定线来回搓=连斩';
+    if (hint) {
+      ctx.fillStyle = '#999';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'bottom';
+      fitFont(ctx, hint, Math.min(14, fs(0.035, layout)), layout.W - 24, false);
+      ctx.fillText(hint, 12, layout.bfH - 10);
+    }
+  }
 }

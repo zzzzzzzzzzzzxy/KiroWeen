@@ -21,3 +21,9 @@
 - CDP trusted 输入抓唱片 30 秒：
   - `clock: real`，3 秒时 `round: playing 3064ms | section: open`，30 秒后 `round: result 30000ms | section: null`
   - `songClockErrP95`: `0.10ms`（≤ `5ms`）
+
+## S06 打击感和切片 HUD
+
+- Day 1 自动模式回归：`auto=forward`（`T=36.0`、`hitsNormal=3`、`x=xMax`、`latencyP95=21.8ms`、`drawP95=0.60ms`）、`auto=reverse`（`T=6.0`、`hitsNormal=1`、`hitsCrit=1`、`drawP95=1.50ms`）、`auto=baby`（`drawP95=3.20ms` ≤ `4ms`）。
+- 截图验收：已保存 `acceptance/day2/section-1.png`..`section-4.png`（1280×720）及 `portrait-section-1.png`..`portrait-section-4.png`（390×844），进度条、段落名、分数、连击、破坏值条及提示文字完整可见、无截断出屏。
+- 抖动期间转盘静止检查：在 `perfect` 命中触发抖动后，连续两帧对转盘区 `ctx.getImageData(0, bfH, 1280, 720 - bfH)` 逐字节比对，1,546,240 字节中 `diffBytes = 0`。

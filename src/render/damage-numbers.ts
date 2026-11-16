@@ -1,4 +1,6 @@
 import { DAMAGE_NUMBER_MS, DAMAGE_POOL } from '../config';
+import type { Judgement } from '../slice/scoring';
+import { POP_MS } from '../slice/slice-config';
 import type { Layout } from './layout';
 
 interface DamageEntry {
@@ -7,11 +9,13 @@ interface DamageEntry {
   text: string;
   spawnTime: number;
   jitter: number;
+  judgement: Judgement | null;
 }
 
 export class DamageNumbers {
   private readonly pool: DamageEntry[];
   private nextIndex = 0;
+  private lastSpawnedIndex = -1;
 
   constructor() {
     this.pool = Array.from({ length: DAMAGE_POOL }, () => ({
@@ -20,6 +24,7 @@ export class DamageNumbers {
       text: '',
       spawnTime: 0,
       jitter: 0,
+      judgement: null,
     }));
   }
 
@@ -30,7 +35,15 @@ export class DamageNumbers {
     entry.text = crit ? `${damage} 暴击!` : `${damage}`;
     entry.spawnTime = now;
     entry.jitter = (Math.random() * 2 - 1) * 12;
+    entry.judgement = null;
+    this.lastSpawnedIndex = this.nextIndex;
     this.nextIndex = (this.nextIndex + 1) % DAMAGE_POOL;
+  }
+
+  styleLast(judgement: Judgement | null): void {
+    if (this.lastSpawnedIndex >= 0) {
+      this.pool[this.lastSpawnedIndex].judgement = judgement;
+    }
   }
 
   draw(ctx: CanvasRenderingContext2D, layout: Layout, now: number): void {
@@ -53,9 +66,14 @@ export class DamageNumbers {
       if (age < 0) continue;
 
       const progress = age / DAMAGE_NUMBER_MS;
-      const alpha = 1 - progress;
+      const baseAlpha = 1 - progress;
+      const alpha =
+        entry.judgement === 'early' || entry.judgement === 'block'
+          ? Math.min(0.5, baseAlpha)
+          : baseAlpha;
+      const pop = age < POP_MS ? 1 + 0.4 * (1 - age / POP_MS) : 1;
       const y = baseY - progress * 0.08 * bfH;
-      const fontSize = entry.crit ? 0.096 * bfH : 0.06 * bfH;
+      const fontSize = (entry.crit ? 0.096 * bfH : 0.06 * bfH) * pop;
 
       ctx.font = `bold ${fontSize}px sans-serif`;
       const halfW = ctx.measureText(entry.text).width / 2;
@@ -65,7 +83,11 @@ export class DamageNumbers {
       const x = minX <= maxX ? Math.max(minX, Math.min(maxX, rawX)) : W / 2;
 
       ctx.globalAlpha = alpha;
-      ctx.fillStyle = entry.crit ? '#ff3b3b' : '#ffffff';
+      ctx.fillStyle = entry.crit
+        ? '#ff3b3b'
+        : entry.judgement === 'perfect'
+          ? '#ffe14d'
+          : '#ffffff';
       ctx.fillText(entry.text, x, y);
     }
 

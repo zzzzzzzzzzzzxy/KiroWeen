@@ -17,6 +17,8 @@ import { attachTurntableInput } from './input/turntable-input';
 import { DamageNumbers } from './render/damage-numbers';
 import { computeLayout, type Layout } from './render/layout';
 import { draw, getMuteButtonRect } from './render/renderer';
+import { SliceHud } from './render/slice-hud';
+import { sectionAt } from './slice/chart';
 import {
   AudioRoundClock,
   ClockJitterMeter,
@@ -73,6 +75,7 @@ let layout: Layout = computeLayout(window.innerWidth, window.innerHeight);
 const state = createGameState(layout);
 const audio = new AudioEngine();
 const damageNumbers = new DamageNumbers();
+const sliceHud = new SliceHud();
 
 const params = new URLSearchParams(window.location.search);
 const isDebug = params.get('debug') === '1';
@@ -82,6 +85,7 @@ let clock: RoundClock = new FakeRoundClock(0);
 let clockKind: 'real' | 'fake' = 'fake';
 const jitterMeter = new ClockJitterMeter();
 void loadSong(isDebug).then((loaded) => {
+  sliceHud.songLoading = false;
   if (loaded) {
     audio.setSong(loaded.buffer);
   }
@@ -139,6 +143,7 @@ attachTurntableInput(canvas, () => layout, {
     const nowPerf = performance.now();
     if (canStartRound(round, nowPerf)) {
       startRound(round, e.timeStamp);
+      sliceHud.reset();
       jitterMeter.reset();
       if (
         !autoParam &&
@@ -163,7 +168,14 @@ attachTurntableInput(canvas, () => layout, {
       damageNumbers.spawn(hit.crit, hit.damage, performance.now());
       audio.playHit(hit.crit);
       if (round.phase === 'playing') {
-        onRoundHit(round, clock.toRoundMs(hit.time), hit.crit, hit.damage);
+        const res = onRoundHit(
+          round,
+          clock.toRoundMs(hit.time),
+          hit.crit,
+          hit.damage,
+        );
+        damageNumbers.styleLast(res?.judgement ?? null);
+        sliceHud.onHit(res, hit.crit, performance.now());
       }
     }
   },
@@ -212,14 +224,20 @@ function frame(now: number): void {
     const perf = performance.now();
     roundMs = clock.toRoundMs(perf);
     jitterMeter.record(perf, roundMs);
-    tickRound(round, roundMs, perf);
+    const missed = tickRound(round, roundMs, perf);
+    if (missed.length > 0) {
+      sliceHud.onMiss(now);
+    }
+    if (round.phase === 'playing') {
+      sliceHud.updateSection(sectionAt(roundMs), now);
+    }
   }
   if (round.phase === 'result') {
     roundMs = round.endRoundMs;
   }
   if (latency && hud) {
     const t0 = performance.now();
-    draw(ctx, layout, state, damageNumbers, audio, now);
+    draw(ctx, layout, state, damageNumbers, audio, now, sliceHud, round, roundMs);
     hud.draw(ctx, state, audio, latency, now, {
       round,
       roundMs,
@@ -229,7 +247,7 @@ function frame(now: number): void {
     const drawMs = performance.now() - t0;
     latency.markFrameDrawn(drawMs);
   } else {
-    draw(ctx, layout, state, damageNumbers, audio, now);
+    draw(ctx, layout, state, damageNumbers, audio, now, sliceHud, round, roundMs);
   }
   requestAnimationFrame(frame);
 }
