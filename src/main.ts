@@ -17,6 +17,20 @@ import { attachTurntableInput } from './input/turntable-input';
 import { DamageNumbers } from './render/damage-numbers';
 import { computeLayout, type Layout } from './render/layout';
 import { draw, getMuteButtonRect } from './render/renderer';
+import {
+  AudioRoundClock,
+  ClockJitterMeter,
+  FakeRoundClock,
+  type RoundClock,
+} from './slice/clock';
+import {
+  canStartRound,
+  createRound,
+  onRoundHit,
+  startRound,
+  tickRound,
+} from './slice/round';
+import { START_LEAD_MS } from './slice/slice-config';
 
 declare global {
   interface Window {
@@ -62,6 +76,11 @@ const damageNumbers = new DamageNumbers();
 
 const params = new URLSearchParams(window.location.search);
 const isDebug = params.get('debug') === '1';
+const autoParam = isDebug ? params.get('auto') : null;
+const round = createRound();
+let clock: RoundClock = new FakeRoundClock(0);
+let clockKind: 'real' | 'fake' = 'fake';
+const jitterMeter = new ClockJitterMeter();
 void loadSong(isDebug).then((loaded) => {
   if (loaded) {
     audio.setSong(loaded.buffer);
@@ -117,6 +136,25 @@ attachTurntableInput(canvas, () => layout, {
     beginGrab(state, e.timeStamp);
     audio.start();
     audio.duck(true);
+    const nowPerf = performance.now();
+    if (canStartRound(round, nowPerf)) {
+      startRound(round, e.timeStamp);
+      jitterMeter.reset();
+      if (
+        !autoParam &&
+        audio.ctx &&
+        audio.ctx.state === 'running' &&
+        audio.hasSong
+      ) {
+        const when = audio.ctx.currentTime + START_LEAD_MS / 1000;
+        audio.playExcerpt(when);
+        clock = new AudioRoundClock(audio.ctx, when);
+        clockKind = 'real';
+      } else {
+        clock = new FakeRoundClock(e.timeStamp + START_LEAD_MS);
+        clockKind = 'fake';
+      }
+    }
   },
   onSample(dTheta: number, time: number): void {
     const hits = applyRotation(state, dTheta, time);
@@ -124,6 +162,9 @@ attachTurntableInput(canvas, () => layout, {
       const hit = hits[i];
       damageNumbers.spawn(hit.crit, hit.damage, performance.now());
       audio.playHit(hit.crit);
+      if (round.phase === 'playing') {
+        onRoundHit(round, clock.toRoundMs(hit.time), hit.crit, hit.damage);
+      }
     }
   },
   onSampleBatchEnd(time: number): void {
@@ -155,7 +196,6 @@ window.addEventListener('keydown', (e: KeyboardEvent) => {
 });
 
 if (isDebug) {
-  const autoParam = params.get('auto');
   if (
     autoParam === 'forward' ||
     autoParam === 'reverse' ||
@@ -167,10 +207,25 @@ if (isDebug) {
 
 function frame(now: number): void {
   audio.samplePeak(now);
+  let roundMs = 0;
+  if (round.phase === 'playing') {
+    const perf = performance.now();
+    roundMs = clock.toRoundMs(perf);
+    jitterMeter.record(perf, roundMs);
+    tickRound(round, roundMs, perf);
+  }
+  if (round.phase === 'result') {
+    roundMs = round.endRoundMs;
+  }
   if (latency && hud) {
     const t0 = performance.now();
     draw(ctx, layout, state, damageNumbers, audio, now);
-    hud.draw(ctx, state, audio, latency, now);
+    hud.draw(ctx, state, audio, latency, now, {
+      round,
+      roundMs,
+      clockKind,
+      jitterP95: jitterMeter.p95(),
+    });
     const drawMs = performance.now() - t0;
     latency.markFrameDrawn(drawMs);
   } else {

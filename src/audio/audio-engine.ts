@@ -248,6 +248,10 @@ export class AudioEngine {
     return this._ctx;
   }
 
+  get hasSong(): boolean {
+    return this.songBuffer !== null;
+  }
+
   get driftFrames(): number | null {
     return this._ctx ? this._driftFrames : null;
   }

@@ -14,3 +14,10 @@
   - 搓盘声是否为 `in-a-heartbeat.mp3` 选段开头的声音
   - 正搓正放、反搓倒放、手停无声是否正确
   - 抓盘时音乐是否闪避变小（-6dB）、松手恢复
+
+## S05 一局状态机，接入主循环
+
+- 单元测试：57/57 通过（`roundGoodT` 在 4ms / 8.333ms / 16.667ms 均 22 Perfect、8 格挡、0 Miss、0 Early，总分在 3097–3117；`roundSpamT`、`roundLazyT`、`roundIdleT` 及边界均符合预期；连续 10 次完全一致）。
+- CDP trusted 输入抓唱片 30 秒：
+  - `clock: real`，3 秒时 `round: playing 3064ms | section: open`，30 秒后 `round: result 30000ms | section: null`
+  - `songClockErrP95`: `0.10ms`（≤ `5ms`）

@@ -1,6 +1,15 @@
 import type { AudioEngine } from '../audio/audio-engine';
 import { hitsPerSecond, type GameState } from '../core/game-state';
+import { sectionAt } from '../slice/chart';
+import { stakeHp, type RoundState } from '../slice/round';
 import type { LatencyMeter } from './latency';
+
+export interface HudRoundInfo {
+  round: RoundState;
+  roundMs: number;
+  clockKind: 'real' | 'fake';
+  jitterP95: number | null;
+}
 
 export class DebugHud {
   private lastFrameTs = 0;
@@ -12,6 +21,7 @@ export class DebugHud {
     audio: AudioEngine,
     latency: LatencyMeter,
     now: number,
+    roundInfo?: HudRoundInfo,
   ): void {
     if (this.lastFrameTs > 0) {
       const dt = now - this.lastFrameTs;
@@ -50,6 +60,17 @@ export class DebugHud {
       `audio drift: ${drift} | base: ${baseLat} | out: ${outLat}`,
       `peak: ${peak}`,
     ];
+
+    if (roundInfo) {
+      const { round, roundMs, clockKind, jitterP95 } = roundInfo;
+      const sec = sectionAt(roundMs);
+      const jitterStr = jitterP95 !== null ? jitterP95.toFixed(2) : 'null';
+      lines.push(
+        `round: ${round.phase} ${roundMs.toFixed(0)}ms | section: ${sec ?? 'null'}`,
+        `score: ${Math.round(round.score.score)} combo: ${round.score.combo} stake: ${Math.round(stakeHp(round))}`,
+        `clock: ${clockKind} jitterP95: ${jitterStr}ms`,
+      );
+    }
 
     const lineH = 16;
     const padX = 8;
