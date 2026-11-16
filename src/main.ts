@@ -1,4 +1,5 @@
 import { AudioEngine } from './audio/audio-engine';
+import { loadSong } from './audio/song';
 import {
   applyRotation,
   beginGrab,
@@ -61,6 +62,7 @@ const damageNumbers = new DamageNumbers();
 
 const params = new URLSearchParams(window.location.search);
 const isDebug = params.get('debug') === '1';
+void loadSong(isDebug);
 const latency = isDebug ? new LatencyMeter() : null;
 const hud = isDebug ? new DebugHud() : null;
 

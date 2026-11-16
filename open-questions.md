@@ -9,3 +9,19 @@
   - B：在 `design.md` §3.2 锁帧判定中引入浮点容差（例如 `tc - s.lastHitTime < lockMs - eps`），或对 `tc` 做舍入。
 
 已由 Kiro 裁定：方案 B（见 tasks.md Q1 裁定）
+
+## Q2（任务 S01）
+- 位置：design.md §3.4 / tasks.md S01 测试用例 2
+- 问题：`findOnset(x, 44100, 1.2, 100)` 对 1.2345s 处的 5ms 方波脉冲，按 1ms 步长、10ms 窗口 RMS 和 `env[i] - env[i - 3]` 计算，返回 1.232s（居中窗口）或 1.237s（后向窗口）或 1.227s（前向窗口），与 1.2345s 的最小误差为 0.0025s，超过用例要求的 ≤ 0.002s。
+- 我卡住的原因：在 `aroundS - searchMs = 1.100s` 起的 1ms 整数步长网格上，10ms 居中窗口在 `t = 1.232s`（误差 0.0025s）处 `env[i] - env[i - 3]` 达到最大（覆盖 2.5ms 脉冲 vs 前 3ms 覆盖 0ms），任意标准 10ms 窗口对齐方式都无法满足 `≤ 0.002s`；我不能自行放宽测试用例阈值或修改算法参数。
+- 可选方案（不要自己选）：A 将 tasks.md S01 测试用例 2 的容差放宽到 `≤ 0.003`（或改脉冲位置到整数 ms 如 `1.234s` 并明确窗口对齐方式，如居中 `[t - 5ms, t + 5ms)`） / B 修改 `findOnset` 的步长或窗口定义。
+
+已由 Kiro 裁定：见 tasks.md
+
+## Q3（任务 S01）
+- 位置：design.md §3.5 / tasks.md S01 完成标准
+- 问题：在无头 Chrome 中用 `OfflineAudioContext.decodeAudioData` 解码 `public/audio/in-a-heartbeat.mp3` 后，`findOnset` 测得 `measuredDownbeatS = 73.866`，与 `EXCERPT_OFFSET_S = 73.845` 相差 `0.021s`（21ms），超出 `|measuredDownbeatS − 73.845| ≤ 0.005` 的要求。
+- 我卡住的原因：design.md §3.5 明确指出浏览器解码 MP3 可能存在几十毫秒的编码器延迟，且规定「超出时不要自己改常量，写进 `open-questions.md` 并停下」。
+- 可选方案（不要自己选）：A 将 `EXCERPT_OFFSET_S` 调整为 `73.866`（或按浏览器实测结果更新） / B 保持 `EXCERPT_OFFSET_S = 73.845` 并在 `JUDGE_OFFSET_MS` 或音频偏移中补偿浏览器 MP3 解码延迟 / C 放宽 S01 的 `≤ 0.005` 验收阈值。
+
+已由 Kiro 裁定：见 tasks.md
