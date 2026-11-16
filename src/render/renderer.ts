@@ -47,7 +47,7 @@ export function draw(
   layout: Layout,
   state: GameState,
   damageNumbers: DamageNumbers,
-  audio: { readonly loopMuted: boolean },
+  audio: { readonly musicMuted: boolean },
   now: number,
 ): void {
   // 1-3. 战场背景、地面、受击桩、僵尸
@@ -72,7 +72,7 @@ export function draw(
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(
-    audio.loopMuted ? '伴奏：关' : '伴奏：开',
+    audio.musicMuted ? '音乐：关' : '音乐：开',
     btn.x + btn.w / 2,
     btn.y + btn.h / 2,
   );

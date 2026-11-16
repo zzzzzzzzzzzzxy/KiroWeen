@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { findOnset, sha256Hex, sliceMono } from './song';
+import {
+  findOnset,
+  loopCrossfade,
+  normalizePeak,
+  sha256Hex,
+  sliceMono,
+} from './song';
 
 describe('song utilities', () => {
   it('sliceMono averages stereo channels, resamples 44100 -> 48000, and starts at startS', () => {
@@ -37,5 +43,26 @@ describe('song utilities', () => {
     expect(hex).toBe(
       'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
     );
+  });
+
+  it('loopCrossfade preserves constant 1 signal and length', () => {
+    const ones = new Float32Array(4410).fill(1);
+    const out = loopCrossfade(ones, 44100, 10);
+    expect(out.length).toBe(ones.length);
+    expect(out[0]).toBeCloseTo(1, 6);
+    expect(out[out.length - 1]).toBeCloseTo(1, 6);
+  });
+
+  it('normalizePeak scales sine-like [0, 1, 0, -1, ...] to max(|x|) === 0.9', () => {
+    const pattern = new Float32Array(100);
+    for (let i = 0; i < pattern.length; i++) {
+      pattern[i] = [0, 1, 0, -1][i % 4];
+    }
+    const norm = normalizePeak(pattern, 0.9);
+    let maxAbs = 0;
+    for (let i = 0; i < norm.length; i++) {
+      maxAbs = Math.max(maxAbs, Math.abs(norm[i]));
+    }
+    expect(maxAbs).toBeCloseTo(0.9, 6);
   });
 });

@@ -1,5 +1,13 @@
-import { FRAMES_PER_REV, LOOP_GAIN, SCRATCH_SECONDS } from '../config';
-import { genChop, genLoop, genScratch, reversed } from './sample-gen';
+import { FRAMES_PER_REV, SCRATCH_SECONDS } from '../config';
+import {
+  DUCK_RATIO,
+  EXCERPT_OFFSET_S,
+  MUSIC_GAIN,
+  ROUND_MS,
+  SCRATCH_SLICE_START_S,
+} from '../slice/slice-config';
+import { genChop, genScratch, reversed } from './sample-gen';
+import { loopCrossfade, normalizePeak, sliceMono } from './song';
 
 function createMonoBuffer(ctx: AudioContext, data: Float32Array): AudioBuffer {
   const buf = ctx.createBuffer(1, data.length, ctx.sampleRate);
@@ -7,67 +15,105 @@ function createMonoBuffer(ctx: AudioContext, data: Float32Array): AudioBuffer {
   return buf;
 }
 
+function buildScratchData(
+  songBuffer: AudioBuffer | null,
+  dstRate: number,
+): Float32Array {
+  if (!songBuffer) {
+    return genScratch(dstRate);
+  }
+  const channels: Float32Array[] = [];
+  for (let c = 0; c < songBuffer.numberOfChannels; c++) {
+    channels.push(songBuffer.getChannelData(c));
+  }
+  const sliced = sliceMono(
+    channels,
+    songBuffer.sampleRate,
+    EXCERPT_OFFSET_S + SCRATCH_SLICE_START_S,
+    SCRATCH_SECONDS,
+    dstRate,
+  );
+  const faded = loopCrossfade(sliced, dstRate, 10);
+  return normalizePeak(faded, 0.9);
+}
+
 export class AudioEngine {
-  private ctx: AudioContext | null = null;
+  private _ctx: AudioContext | null = null;
   private workletNode: AudioWorkletNode | null = null;
   private scratchLen = 0;
 
   private chopBuffer: AudioBuffer | null = null;
   private chopReversed: AudioBuffer | null = null;
-  private loopBuffer: AudioBuffer | null = null;
-  private loopGain: GainNode | null = null;
+  private master: DynamicsCompressorNode | null = null;
+  private analyser: AnalyserNode | null = null;
+  private analyserBuf: Float32Array<ArrayBuffer> | null = null;
+  private musicGain: GainNode | null = null;
+  private excerptSrc: AudioBufferSourceNode | null = null;
+  private songBuffer: AudioBuffer | null = null;
 
-  private _loopMuted = false;
+  private _musicMuted = false;
+  private _ducked = false;
   private _driftFrames: number | null = null;
+  private peakSamples: Array<{ t: number; db: number }> = [];
+  private _peakDbfs: number | null = null;
 
   /**
    * Synchronously initialize AudioContext on first user gesture, or resume if suspended.
    */
   start(): void {
-    if (this.ctx) {
-      if (this.ctx.state === 'suspended') {
-        void this.ctx.resume();
+    if (this._ctx) {
+      if (this._ctx.state === 'suspended') {
+        void this._ctx.resume();
       }
       return;
     }
 
     const ctx = new AudioContext({ latencyHint: 'interactive' });
-    this.ctx = ctx;
+    this._ctx = ctx;
     this.scratchLen = Math.round(SCRATCH_SECONDS * ctx.sampleRate);
+
+    const master = ctx.createDynamicsCompressor();
+    master.threshold.value = -6;
+    master.knee.value = 0;
+    master.ratio.value = 12;
+    master.attack.value = 0.003;
+    master.release.value = 0.1;
+
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 2048;
+    master.connect(analyser);
+    analyser.connect(ctx.destination);
+    this.master = master;
+    this.analyser = analyser;
+    this.analyserBuf = new Float32Array(analyser.fftSize);
 
     const chopData = genChop(ctx.sampleRate);
     this.chopBuffer = createMonoBuffer(ctx, chopData);
     this.chopReversed = createMonoBuffer(ctx, reversed(chopData));
-    this.loopBuffer = createMonoBuffer(ctx, genLoop(ctx.sampleRate));
 
-    const loopGain = ctx.createGain();
-    loopGain.gain.value = this._loopMuted ? 0 : LOOP_GAIN;
-    loopGain.connect(ctx.destination);
-    this.loopGain = loopGain;
-
-    const loopSrc = ctx.createBufferSource();
-    loopSrc.buffer = this.loopBuffer;
-    loopSrc.loop = true;
-    loopSrc.connect(loopGain);
-    loopSrc.start();
+    const musicGain = ctx.createGain();
+    musicGain.gain.value = this.targetMusicGain();
+    musicGain.connect(master);
+    this.musicGain = musicGain;
 
     ctx.audioWorklet
       .addModule('/scratch-processor.js')
       .then(() => {
-        if (this.ctx !== ctx) return;
+        if (this._ctx !== ctx) return;
         const node = new AudioWorkletNode(ctx, 'scratch-processor', {
           numberOfInputs: 0,
           outputChannelCount: [1],
         });
-        node.connect(ctx.destination);
+        node.connect(master);
         node.port.onmessage = (e: MessageEvent) => {
           const msg = e.data;
           if (msg && msg.type === 'pos' && this.scratchLen > 0) {
             this._driftFrames =
-              (Math.abs(msg.readPos - msg.targetPos) / this.scratchLen) * FRAMES_PER_REV;
+              (Math.abs(msg.readPos - msg.targetPos) / this.scratchLen) *
+              FRAMES_PER_REV;
           }
         };
-        const data = genScratch(ctx.sampleRate);
+        const data = buildScratchData(this.songBuffer, ctx.sampleRate);
         node.port.postMessage({ type: 'buffer', data }, [data.buffer]);
         this.workletNode = node;
       })
@@ -76,11 +122,79 @@ export class AudioEngine {
       });
   }
 
+  private targetMusicGain(): number {
+    if (this._musicMuted) return 0;
+    return this._ducked ? MUSIC_GAIN * DUCK_RATIO : MUSIC_GAIN;
+  }
+
+  setSong(buffer: AudioBuffer): void {
+    this.songBuffer = buffer;
+    if (this._ctx && this.workletNode) {
+      const data = buildScratchData(buffer, this._ctx.sampleRate);
+      this.workletNode.port.postMessage({ type: 'buffer', data }, [data.buffer]);
+    }
+  }
+
+  playExcerpt(when: number): AudioBufferSourceNode | null {
+    if (!this._ctx || !this.songBuffer || !this.musicGain) return null;
+    this.stopExcerpt();
+    const src = this._ctx.createBufferSource();
+    src.buffer = this.songBuffer;
+    src.connect(this.musicGain);
+    src.start(when, EXCERPT_OFFSET_S, ROUND_MS / 1000);
+    this.excerptSrc = src;
+    return src;
+  }
+
+  stopExcerpt(): void {
+    if (!this.excerptSrc) return;
+    try {
+      this.excerptSrc.stop();
+    } catch {
+      // Ignore if already stopped
+    }
+    this.excerptSrc.disconnect();
+    this.excerptSrc = null;
+  }
+
+  duck(on: boolean): void {
+    this._ducked = on;
+    if (!this._ctx || !this.musicGain || this._musicMuted) return;
+    this.musicGain.gain.setTargetAtTime(
+      this.targetMusicGain(),
+      this._ctx.currentTime,
+      0.02,
+    );
+  }
+
+  samplePeak(nowMs: number): void {
+    if (!this._ctx || !this.analyser || !this.analyserBuf) return;
+    this.analyser.getFloatTimeDomainData(this.analyserBuf);
+    let maxAbs = 0;
+    for (let i = 0; i < this.analyserBuf.length; i++) {
+      const a = Math.abs(this.analyserBuf[i]);
+      if (a > maxAbs) maxAbs = a;
+    }
+    const db = maxAbs > 0 ? 20 * Math.log10(maxAbs) : -Infinity;
+    this.peakSamples.push({ t: nowMs, db });
+    while (
+      this.peakSamples.length > 0 &&
+      nowMs - this.peakSamples[0].t > 1000
+    ) {
+      this.peakSamples.shift();
+    }
+    let maxDb = -Infinity;
+    for (let i = 0; i < this.peakSamples.length; i++) {
+      if (this.peakSamples[i].db > maxDb) maxDb = this.peakSamples[i].db;
+    }
+    this._peakDbfs = Number.isFinite(maxDb) ? maxDb : -Infinity;
+  }
+
   /**
    * Send target sample position locked to timeline frame T. Drops if worklet is not ready.
    */
   setTarget(T: number): void {
-    if (!this.ctx || !this.workletNode) return;
+    if (!this._ctx || !this.workletNode) return;
     const pos = (T / FRAMES_PER_REV) * this.scratchLen;
     this.workletNode.port.postMessage({ type: 'target', pos });
   }
@@ -89,7 +203,7 @@ export class AudioEngine {
    * Release scratch pointer so worklet fades out in place.
    */
   release(): void {
-    if (!this.ctx || !this.workletNode) return;
+    if (!this._ctx || !this.workletNode) return;
     this.workletNode.port.postMessage({ type: 'release' });
   }
 
@@ -97,44 +211,58 @@ export class AudioEngine {
    * Play hit sound immediately (normal chop or reversed crit chop).
    */
   playHit(crit: boolean): void {
-    if (!this.ctx) return;
+    if (!this._ctx || !this.master) return;
     const buf = crit ? this.chopReversed : this.chopBuffer;
     if (!buf) return;
 
-    const src = this.ctx.createBufferSource();
+    const src = this._ctx.createBufferSource();
     src.buffer = buf;
-    const gain = this.ctx.createGain();
+    const gain = this._ctx.createGain();
     gain.gain.value = crit ? 1.0 : 0.7;
     src.connect(gain);
-    gain.connect(this.ctx.destination);
-    src.start(this.ctx.currentTime);
+    gain.connect(this.master);
+    src.start(this._ctx.currentTime);
   }
 
   /**
-   * Toggle backing loop mute state. No-op when AudioContext is not created.
+   * Toggle music mute state. No-op when AudioContext is not created.
    */
-  toggleLoopMute(): boolean {
-    if (!this.ctx || !this.loopGain) return this._loopMuted;
-    this._loopMuted = !this._loopMuted;
-    this.loopGain.gain.value = this._loopMuted ? 0 : LOOP_GAIN;
-    return this._loopMuted;
+  toggleMusicMute(): boolean {
+    if (!this._ctx || !this.musicGain) return this._musicMuted;
+    this._musicMuted = !this._musicMuted;
+    const now = this._ctx.currentTime;
+    this.musicGain.gain.cancelScheduledValues(now);
+    this.musicGain.gain.setValueAtTime(this.targetMusicGain(), now);
+    return this._musicMuted;
   }
 
-  get loopMuted(): boolean {
-    return this._loopMuted;
+  get musicMuted(): boolean {
+    return this._musicMuted;
+  }
+
+  get peakDbfs(): number | null {
+    return this._ctx ? this._peakDbfs : null;
+  }
+
+  get ctx(): AudioContext | null {
+    return this._ctx;
   }
 
   get driftFrames(): number | null {
-    return this.ctx ? this._driftFrames : null;
+    return this._ctx ? this._driftFrames : null;
   }
 
   get baseLatency(): number | null {
-    if (!this.ctx) return null;
-    return typeof this.ctx.baseLatency === 'number' ? this.ctx.baseLatency : null;
+    if (!this._ctx) return null;
+    return typeof this._ctx.baseLatency === 'number'
+      ? this._ctx.baseLatency
+      : null;
   }
 
   get outputLatency(): number | null {
-    if (!this.ctx) return null;
-    return typeof this.ctx.outputLatency === 'number' ? this.ctx.outputLatency : null;
+    if (!this._ctx) return null;
+    return typeof this._ctx.outputLatency === 'number'
+      ? this._ctx.outputLatency
+      : null;
   }
 }

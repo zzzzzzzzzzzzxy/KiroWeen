@@ -35,6 +35,10 @@ export class DebugHud {
       audio.outputLatency !== null
         ? `${(audio.outputLatency * 1000).toFixed(1)}ms`
         : 'null';
+    const peak =
+      audio.peakDbfs !== null && Number.isFinite(audio.peakDbfs)
+        ? `${audio.peakDbfs.toFixed(1)} dBFS`
+        : 'null';
 
     const lines = [
       `fps: ${this.fps.toFixed(1)}`,
@@ -44,6 +48,7 @@ export class DebugHud {
       `lat p50/p95/max: ${stats.p50.toFixed(1)} / ${stats.p95.toFixed(1)} / ${stats.max.toFixed(1)} ms`,
       `draw p95: ${stats.drawP95.toFixed(2)} ms`,
       `audio drift: ${drift} | base: ${baseLat} | out: ${outLat}`,
+      `peak: ${peak}`,
     ];
 
     const lineH = 16;

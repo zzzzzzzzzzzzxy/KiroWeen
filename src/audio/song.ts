@@ -76,6 +76,46 @@ export function findOnset(
   return startS + bestIdx * 0.001;
 }
 
+export function loopCrossfade(
+  x: Float32Array,
+  rate: number,
+  fadeMs: number,
+): Float32Array {
+  const out = new Float32Array(x);
+  const len = out.length;
+  const fade = Math.min(Math.floor(len / 2), Math.round((fadeMs / 1000) * rate));
+  if (fade <= 0) return out;
+
+  for (let i = 0; i < fade; i++) {
+    const t = i / fade;
+    const headVal = x[i];
+    const tailVal = x[len - fade + i];
+    const headW = 0.5 + 0.5 * t;
+    const tailW = 0.5 * t;
+    out[i] = headVal * headW + tailVal * (1 - headW);
+    out[len - fade + i] = tailVal * (1 - tailW) + headVal * tailW;
+  }
+  return out;
+}
+
+export function normalizePeak(
+  x: Float32Array,
+  targetPeak = 0.9,
+): Float32Array {
+  const out = new Float32Array(x.length);
+  let maxAbs = 0;
+  for (let i = 0; i < x.length; i++) {
+    const a = Math.abs(x[i]);
+    if (a > maxAbs) maxAbs = a;
+  }
+  if (maxAbs === 0) return out;
+  const scale = targetPeak / maxAbs;
+  for (let i = 0; i < x.length; i++) {
+    out[i] = x[i] * scale;
+  }
+  return out;
+}
+
 export async function sha256Hex(buf: ArrayBuffer): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', buf);
   const bytes = new Uint8Array(digest);

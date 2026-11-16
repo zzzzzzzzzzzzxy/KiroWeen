@@ -62,7 +62,11 @@ const damageNumbers = new DamageNumbers();
 
 const params = new URLSearchParams(window.location.search);
 const isDebug = params.get('debug') === '1';
-void loadSong(isDebug);
+void loadSong(isDebug).then((loaded) => {
+  if (loaded) {
+    audio.setSong(loaded.buffer);
+  }
+});
 const latency = isDebug ? new LatencyMeter() : null;
 const hud = isDebug ? new DebugHud() : null;
 
@@ -112,6 +116,7 @@ attachTurntableInput(canvas, () => layout, {
     state.grabbing = true;
     beginGrab(state, e.timeStamp);
     audio.start();
+    audio.duck(true);
   },
   onSample(dTheta: number, time: number): void {
     const hits = applyRotation(state, dTheta, time);
@@ -128,18 +133,24 @@ attachTurntableInput(canvas, () => layout, {
   onRelease(): void {
     state.grabbing = false;
     audio.release();
+    audio.duck(false);
   },
   onPointerDownElsewhere(x: number, y: number): void {
     const btn = getMuteButtonRect(layout);
     if (x >= btn.x && x <= btn.x + btn.w && y >= btn.y && y <= btn.y + btn.h) {
-      audio.toggleLoopMute();
+      audio.toggleMusicMute();
     }
   },
 });
 
 window.addEventListener('keydown', (e: KeyboardEvent) => {
   if (e.key === 'm' || e.key === 'M') {
-    audio.toggleLoopMute();
+    audio.toggleMusicMute();
+  } else if (isDebug && (e.key === 'p' || e.key === 'P')) {
+    audio.start();
+    if (audio.ctx) {
+      audio.playExcerpt(audio.ctx.currentTime + 0.1);
+    }
   }
 });
 
@@ -155,6 +166,7 @@ if (isDebug) {
 }
 
 function frame(now: number): void {
+  audio.samplePeak(now);
   if (latency && hud) {
     const t0 = performance.now();
     draw(ctx, layout, state, damageNumbers, audio, now);
