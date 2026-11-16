@@ -4,3 +4,6 @@ dist/
 *.log
 .env
 .env.*
+verification/.tools/
+verification/lockframe/out/
+verification/lockframe/states/
