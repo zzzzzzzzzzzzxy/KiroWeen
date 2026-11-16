@@ -1,10 +1,10 @@
 ---
-inclusion: always
+inclusion: manual
 ---
 
-# Necro-Jockey Day 1 硬约束
+# Necro-Jockey Day 1 硬约束（已归档）
 
-本文件对规划方（Kiro）和执行方（agy）同样生效。与其他文件冲突时，以本文件为准。
+Day 1 已结束。Day 2 起以 `necro-jockey-day2.md` 为准，本文件只作历史参考，与 Day 2 文件冲突时以 Day 2 为准。
 
 ## 范围硬约束
 
