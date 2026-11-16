@@ -35,9 +35,9 @@ Day 1 状态：自动验收 A1–A4 两轮复核通过，`npm test` 22/22；用�
 | D1 | 音乐 | 用户给了 4 首候选，Kiro 选定 **In a Heartbeat**（Kevin MacLeod），理由和使用方式见 §2.1 |
 | D2 | 候选性质「frameIndex 永远在 [0, WALK_FRAMES) 内」与设计矛盾 | 用户同意按默认改：`frameIndex ∈ [0, FRAMES_PER_REV)`，另加「x 只在行走段移动」（见 P3）。原因：`WALK_FRAMES = 6` 只是行走段，第 6–11 帧是挥砍段，第 7 帧是判定帧 |
 | D3 | 安装 Java 和 TLC | 用户已同意。V 阶段开工时安装，今天不装：Java 用 `brew install openjdk@21`；`tla2tools.jar` 固定一个版本，把 sha256 记进 `verification/tools.lock`，jar 放在 `verification/.tools/`，不进仓库。statechart 工具首次运行也要联网（它用 mise 装依赖），同样在这项同意范围内 |
-| D4 | 节奏变化怎么落地 | 默认：§5 S03–S04 的「4 段 + 节拍判定」方案，段落按小节划分（见 §2.1） |
-| D5 | 一局怎么开始 | 默认：第一次抓住唱片时开始 30 秒倒计时和音乐，不另做开始页 |
-| D6 | 形式化验证由谁做 | 默认：Kiro 做（TASKBOOK「下一步」第 2 条）。verify skill 放在 `.kiro/skills/verify-lock-frame/SKILL.md`，agy 可以读和运行，但不能修改 |
+| D4 | 节奏变化怎么落地 | 用户确认：§5 S03–S04 的「4 段 + 节拍判定」方案，段落按小节划分（见 §2.1） |
+| D5 | 一局怎么开始 | 用户确认：第一次抓住唱片时开始 30 秒倒计时和音乐，不另做开始页 |
+| D6 | 形式化验证由谁做 | 用户确认：Kiro 做（TASKBOOK「下一步」第 2 条）。verify skill 放在 `.kiro/skills/verify-lock-frame/SKILL.md`，agy 可以读和运行，但不能修改 |
 
 ### 2.1 选曲：In a Heartbeat
 
@@ -62,9 +62,9 @@ Day 1 状态：自动验收 A1–A4 两轮复核通过，`npm test` 22/22；用�
 使用方式：
 
 - **授权**：incompetech 的曲目按 CC BY 4.0 授权，需要署名。署名文字写进 `public/audio/LICENSE.md` 和 `DELIVERY-day2.md`，并在结算浮层底部用小字显示（S07）。
-- **文件**：从 incompetech 官方下载原始 mp3，不剪辑、不转码，记录 sha256。下载要联网，按规则执行方不能做，由 Kiro 或你在 S01 开工前完成。
-- **截取 30 秒**：不剪文件，播放时用 `AudioBufferSourceNode.start(when, EXCERPT_OFFSET_S, 30)` 从偏移位置开始播 30 秒。偏移要选在一个小节线上、尽量覆盖全曲最激烈的 16 小节。选段需要人试听，由你确认。
-- **对拍**：mp3 解码有编码器延迟（约几十毫秒），不能只按名义 BPM 和偏移算拍点。S01 要对解码后的音频做起音检测，测出实际首拍位置，误差 ≤ 5ms，再写进谱面数据。
+- **文件（已到位）**：用户已提交 `public/audio/in-a-heartbeat.mp3` 和 `public/audio/LICENSE.md`（提交 `fb83205`）。这是官方原文件，未剪辑：320kbps，44.1kHz 双声道，时长 217.91 秒，sha256 `0e39d5aea608dea7b3ca041c1999d33db98f0747b9062eac1757bb299b95b7e9`。S01 直接使用，不再下载，也不改这两个文件。
+- **截取 30 秒（已定）**：用户试听后选定从第 41 小节开始，这是全曲能量最高的 16 小节。按 130 BPM 计算，名义偏移为 `EXCERPT_OFFSET_S = 40 × 240 / 130 = 73.846` 秒（1:13.85），播到 103.846 秒（1:43.85）。其中 16 小节到 103.385 秒结束，后面约 0.46 秒是收尾余量。不剪文件，播放时用 `AudioBufferSourceNode.start(when, EXCERPT_OFFSET_S, 30)`。
+- **对拍**：mp3 解码有编码器延迟（约几十毫秒），曲子的第 1 拍也未必正好在 0 秒，所以 73.846 只是名义值。S01 要对解码后的音频在 73.846 秒附近做起音检测，测出第 41 小节第 1 拍的实际位置，误差 ≤ 5ms，再把实测值写进 `EXCERPT_OFFSET_S`。谱面拍点从这个实测值起按 130 BPM 推算。
 
 ## 3. 阶段 V：锁帧规则形式化验证（先做，切片的前置条件）
 
@@ -206,12 +206,13 @@ Day 1 状态：自动验收 A1–A4 两轮复核通过，`npm test` 22/22；用�
 
 ### S01 音乐播放和歌曲时钟
 
-- 新增 `public/audio/In a Heartbeat.mp3`（官方原文件，sha256 记录在 `LICENSE.md`）+ `public/audio/LICENSE.md`（CC BY 4.0 署名），以及 `src/audio/song.ts`。
+- 使用已提交的 `public/audio/in-a-heartbeat.mp3` 和 `public/audio/LICENSE.md`（`fb83205`，不改这两个文件），新增 `src/audio/song.ts`。
 - 歌曲时钟用 `AudioContext.getOutputTimestamp()` 把 `performance.now()` 换算到歌曲时间，用来对齐 `HitEvent.time`（`tc` 在 `performance.now` 时间域）。另做一个假时钟实现，给单元测试和 `auto` 模式用，因为没有用户手势时音频不会启动。
 - 原来的程序化循环伴奏去掉，M 键改为静音音乐。
 - 验收：
   - 第一次抓唱片时音乐从 `EXCERPT_OFFSET_S` 开始，30 秒时停止；
-  - 起音检测得出的实际首拍位置与谱面数据相差 ≤ 5ms；
+  - 加载前核对 mp3 的 sha256 与 §2.1 一致；
+  - 起音检测得出的第 41 小节首拍实际位置与 `EXCERPT_OFFSET_S` 相差 ≤ 5ms；
   - 30 秒内歌曲时钟与 `ctx.currentTime` 的换算误差 p95 ≤ 5ms，数值显示在 debug HUD；
   - 核心回归门通过。
 
@@ -287,7 +288,7 @@ Day 1 状态：自动验收 A1–A4 两轮复核通过，`npm test` 22/22；用�
 ## 6. 顺序和依赖
 
 ```
-D1–D3 已拍板（D4–D6 按默认）
+D1–D6 全部拍板，音乐文件已到位（fb83205）
   └─ V01 → V02 → V03 → V04 → V05 → V06 → V07  （Kiro）
         └─ 关口：无意外违反
               └─ S00（Kiro）→ S01 → S02 → S03 → S04 → S05 → S06 → S07 → S08 → S09（agy）
@@ -306,7 +307,7 @@ S03 和 S04 只是新文件里的纯函数，V 阶段关口卡住时也可以先
 
 | 风险 | 影响 | 对策 |
 |---|---|---|
-| 音乐文件迟迟没下载，或试听后不合适 | S01、S02 卡住 | S03–S05 先用 130 BPM 程序化节拍器跑通；不合适就换 Club Diver（140 BPM，段落改为 4/4/4/5.5 小节），只改谱面数据 |
+| 选段在游戏里玩起来不合适 | S01、S02 返工 | S03–S05 先用 130 BPM 程序化节拍器跑通；不合适就换 Club Diver（140 BPM，段落改为 4/4/4/5.5 小节），只改谱面数据 |
 | 时钟换算不准，判拍感觉「不准」 | B1、B5 不过 | S01 先把误差测出来显示在 HUD；`JUDGE_OFFSET_MS` 集中成一个常量 |
 | TLC 状态爆炸 | V02 跑不完 | 先 Q = 2、MaxStep = 1 圈多一点；还不够就加 `CONSTRAINT`，并在报告里写明边界 |
 | Java/TLC 安装失败 | V 阶段只能完成 V05 | V05 一致性测试不依赖 Java，至少保住代码层的回归；报告里写明模型没跑 |
