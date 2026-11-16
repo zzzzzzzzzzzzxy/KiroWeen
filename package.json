@@ -6,7 +6,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "verify": "bash verification/run.sh"
   },
   "devDependencies": {
     "typescript": "^7.0.2",
