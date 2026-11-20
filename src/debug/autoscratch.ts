@@ -1,44 +1,62 @@
+import { HYBRID_X_SCALE } from '../config';
 import type { Layout } from '../render/layout';
-import { roundGoodT } from '../slice/auto-paths';
-import { START_LEAD_MS } from '../slice/slice-config';
 
 export type AutoScratchMode =
   | 'forward'
   | 'reverse'
   | 'baby'
-  | 'round-good'
-  | 'round-idle';
+  | 'draw-slash'
+  | 'overload';
 
 interface ModeSpec {
   duration: number;
-  phiDeg: (t: number) => number;
+  xOffsetPx: (t: number, R: number) => number;
 }
-
-const LEAD_S = START_LEAD_MS / 1000;
 
 const MODE_SPECS: Record<AutoScratchMode, ModeSpec> = {
   forward: {
     duration: 3.0,
-    phiDeg: (t) => 360 * t,
+    xOffsetPx: (t, R) => 2 * Math.PI * t * HYBRID_X_SCALE * R,
   },
   reverse: {
     duration: 1.5,
-    phiDeg: (t) => (t <= 1.0 ? 360 * t : 360 - 360 * (t - 1)),
+    xOffsetPx: (t, R) =>
+      (t <= 1.0 ? 2 * Math.PI * t : 2 * Math.PI * (2 - t)) * HYBRID_X_SCALE * R,
   },
   baby: {
+    // Oscillate horizontally across the 7.0 red attack line
     duration: 3.7,
-    phiDeg: (t) =>
-      t <= 0.7
-        ? (210 * t) / 0.7
-        : 210 + 12 * Math.sin(2 * Math.PI * 9.25 * (t - 0.7)),
+    xOffsetPx: (t, R) => {
+      const targetRad7 = (7 / 12) * Math.PI * 2;
+      const basePx = targetRad7 * HYBRID_X_SCALE * R;
+      if (t <= 0.6) return (basePx * t) / 0.6;
+      return basePx + 24 * Math.sin(2 * Math.PI * 9 * (t - 0.6));
+    },
   },
-  'round-good': {
-    duration: LEAD_S + 30.2,
-    phiDeg: (t) => 30 * roundGoodT(t - LEAD_S),
+  'draw-slash': {
+    // Arm past 7.8 then reverse pull past 6.2
+    duration: 1.6,
+    xOffsetPx: (t, R) => {
+      const pxAt = (frame: number) =>
+        (frame / 12) * Math.PI * 2 * HYBRID_X_SCALE * R;
+      if (t <= 0.8) return (pxAt(8.1) * t) / 0.8;
+      const u = (t - 0.8) / 0.8;
+      return pxAt(8.1) + (pxAt(5.9) - pxAt(8.1)) * u;
+    },
   },
-  'round-idle': {
-    duration: LEAD_S + 30.2,
-    phiDeg: () => 0,
+  overload: {
+    // Rapid red-sector heat build, then push across 9.0 into purple
+    duration: 2.6,
+    xOffsetPx: (t, R) => {
+      const pxAt = (frame: number) =>
+        (frame / 12) * Math.PI * 2 * HYBRID_X_SCALE * R;
+      if (t <= 0.4) return (pxAt(7.4) * t) / 0.4;
+      if (t <= 2.0) {
+        return pxAt(7.4) + 0.35 * R * Math.sin(2 * Math.PI * 8 * (t - 0.4));
+      }
+      const u = (t - 2.0) / 0.6;
+      return pxAt(7.4) + (pxAt(9.4) - pxAt(7.4)) * u;
+    },
   },
 };
 
@@ -51,16 +69,14 @@ export function startAutoScratch(
   let intervalId: number | null = null;
   let stopped = false;
 
-  const dispatchAt = (
+  const dispatchHorizontal = (
     type: 'pointerdown' | 'pointermove' | 'pointerup',
-    degFromTop: number,
+    offsetPx: number,
   ): void => {
     const rect = canvas.getBoundingClientRect();
-    const { cx, cy, R } = getLayout().disc;
-    const r = 0.64 * R;
-    const rad = ((-90 + degFromTop) * Math.PI) / 180;
-    const clientX = rect.left + cx + r * Math.cos(rad);
-    const clientY = rect.top + cy + r * Math.sin(rad);
+    const { cx, cy } = getLayout().disc;
+    const clientX = rect.left + cx + offsetPx;
+    const clientY = rect.top + cy;
 
     canvas.dispatchEvent(
       new PointerEvent(type, {
@@ -78,22 +94,23 @@ export function startAutoScratch(
   const timeoutId = window.setTimeout(() => {
     if (stopped) return;
     const startTs = performance.now();
-    dispatchAt('pointerdown', 0);
+    dispatchHorizontal('pointerdown', 0);
 
     intervalId = window.setInterval(() => {
       if (stopped) return;
+      const R = getLayout().disc.R;
       const t = (performance.now() - startTs) / 1000;
       if (t >= spec.duration) {
-        const finalDeg = spec.phiDeg(spec.duration);
-        dispatchAt('pointermove', finalDeg);
-        dispatchAt('pointerup', finalDeg);
+        const finalPx = spec.xOffsetPx(spec.duration, R);
+        dispatchHorizontal('pointermove', finalPx);
+        dispatchHorizontal('pointerup', finalPx);
         if (intervalId !== null) {
           window.clearInterval(intervalId);
           intervalId = null;
         }
         return;
       }
-      dispatchAt('pointermove', spec.phiDeg(t));
+      dispatchHorizontal('pointermove', spec.xOffsetPx(t, R));
     }, 4);
   }, 500);
 

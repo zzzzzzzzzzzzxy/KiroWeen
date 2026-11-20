@@ -1,54 +1,78 @@
-import { FRAMES_PER_REV, HIT_BOUNDARY } from '../config';
+import {
+  DISCHARGE_BOUNDARY,
+  FRAMES_PER_REV,
+  HIT_BOUNDARY,
+  OVERLOAD_HEAT_THRESHOLD,
+  RIP_TRIGGER_T,
+  SECOND_SAW_BOUNDARY,
+} from '../config';
+import { DEMO_SECTORS } from '../record/sector';
 import type { Layout } from './layout';
 
 const STEP_RAD = (Math.PI * 2) / FRAMES_PER_REV;
+
+export interface TurntableViewState {
+  heat: number;
+  maxHeat: number;
+  burnoutActive: boolean;
+  isParrying: boolean;
+  sawEmbedded: boolean;
+  grabbing: boolean;
+  nowMs: number;
+  hasSecondSawLine?: boolean;
+}
+
+function clamp(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
+}
 
 export function drawTurntable(
   ctx: CanvasRenderingContext2D,
   layout: Layout,
   theta: number,
+  view?: TurntableViewState,
 ): void {
   const { W, bfH, ttH, disc } = layout;
   const { cx, cy, R } = disc;
 
-  // 5. 转盘区背景
+  // Lower turntable background
   ctx.fillStyle = '#1a1a1a';
   ctx.fillRect(0, bfH, W, ttH);
 
-  // 6. 唱片（随 θ 旋转）
+  // Rotating vinyl disc
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(theta);
 
-  // 底盘圆 #111
+  // Disc base #111
   ctx.fillStyle = '#111';
   ctx.beginPath();
   ctx.arc(0, 0, R, 0, Math.PI * 2);
   ctx.fill();
 
-  // 外圈环 [0.80R, 1.00R] #333
-  ctx.strokeStyle = '#333';
-  ctx.lineWidth = 0.20 * R;
+  // Outer groove ring [0.80R, 1.00R]
+  ctx.strokeStyle = '#2d2d2d';
+  ctx.lineWidth = 0.2 * R;
   ctx.beginPath();
-  ctx.arc(0, 0, 0.90 * R, 0, Math.PI * 2);
+  ctx.arc(0, 0, 0.9 * R, 0, Math.PI * 2);
   ctx.stroke();
 
-  // 中圈环 [0.50R, 0.78R] #444
-  ctx.strokeStyle = '#444';
+  // Mid sector track base [0.50R, 0.78R]
+  ctx.strokeStyle = '#242424';
   ctx.lineWidth = 0.28 * R;
   ctx.beginPath();
   ctx.arc(0, 0, 0.64 * R, 0, Math.PI * 2);
   ctx.stroke();
 
-  // 内圈环 [0.28R, 0.48R] #333
-  ctx.strokeStyle = '#333';
-  ctx.lineWidth = 0.20 * R;
+  // Inner ring [0.28R, 0.48R]
+  ctx.strokeStyle = '#2a2a2a';
+  ctx.lineWidth = 0.2 * R;
   ctx.beginPath();
   ctx.arc(0, 0, 0.38 * R, 0, Math.PI * 2);
   ctx.stroke();
 
-  // 中心标签圆 0.25R #555 + 白色径向线
-  ctx.fillStyle = '#555';
+  // Center label circle 0.25R + white rotation indicator
+  ctx.fillStyle = '#444';
   ctx.beginPath();
   ctx.arc(0, 0, 0.25 * R, 0, Math.PI * 2);
   ctx.fill();
@@ -60,17 +84,48 @@ export function drawTurntable(
   ctx.lineTo(0, -0.25 * R);
   ctx.stroke();
 
-  // 7. 中圈刻度：先画第 7 格红色填充，再画刻度和帧号，最后画第 7 格起始边（判定线）
-  const hitStart = -Math.PI / 2 - HIT_BOUNDARY * STEP_RAD;
-  const hitEnd = -Math.PI / 2 - (HIT_BOUNDARY + 1) * STEP_RAD;
-  ctx.fillStyle = '#7a2020';
-  ctx.beginPath();
-  ctx.arc(0, 0, 0.78 * R, hitEnd, hitStart, false);
-  ctx.arc(0, 0, 0.50 * R, hitStart, hitEnd, true);
-  ctx.closePath();
-  ctx.fill();
+  // 4 functional sectors [0.50R, 0.78R]
+  for (let i = 0; i < DEMO_SECTORS.length; i++) {
+    const sec = DEMO_SECTORS[i];
+    const a0 = -Math.PI / 2 - sec.frameStart * STEP_RAD;
+    const a1 = -Math.PI / 2 - sec.frameEnd * STEP_RAD;
+    let alpha = 0.44;
+    if (sec.id === 'parry') {
+      alpha = view?.isParrying ? 0.85 : 0.45;
+    } else if (sec.id === 'attack') {
+      alpha = view?.burnoutActive ? 0.22 : 0.52;
+    } else if (sec.id === 'discharge') {
+      alpha =
+        view && view.heat >= OVERLOAD_HEAT_THRESHOLD && !view.burnoutActive
+          ? 0.65
+          : 0.45;
+    }
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = sec.color;
+    ctx.beginPath();
+    ctx.arc(0, 0, 0.78 * R, a1, a0, false);
+    ctx.arc(0, 0, 0.5 * R, a0, a1, true);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
 
-  ctx.font = '12px sans-serif';
+  // Active Parry highlight on frames 5..6
+  if (view?.isParrying) {
+    const pA0 = -Math.PI / 2 - 5 * STEP_RAD;
+    const pA1 = -Math.PI / 2 - 7 * STEP_RAD;
+    ctx.strokeStyle = '#79c0ff';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, 0.78 * R, pA1, pA0, false);
+    ctx.arc(0, 0, 0.5 * R, pA0, pA1, true);
+    ctx.closePath();
+    ctx.stroke();
+  }
+
+  // 12 frame ticks and numbers
+  ctx.font = 'bold 12px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
@@ -78,16 +133,22 @@ export function drawTurntable(
     const startAngle = -Math.PI / 2 - k * STEP_RAD;
     const midAngle = -Math.PI / 2 - (k + 0.5) * STEP_RAD;
 
-    if (k !== HIT_BOUNDARY) {
+    if (k !== HIT_BOUNDARY && k !== DISCHARGE_BOUNDARY) {
       ctx.strokeStyle = '#888';
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(Math.cos(startAngle) * 0.50 * R, Math.sin(startAngle) * 0.50 * R);
-      ctx.lineTo(Math.cos(startAngle) * 0.78 * R, Math.sin(startAngle) * 0.78 * R);
+      ctx.moveTo(
+        Math.cos(startAngle) * 0.5 * R,
+        Math.sin(startAngle) * 0.5 * R,
+      );
+      ctx.lineTo(
+        Math.cos(startAngle) * 0.78 * R,
+        Math.sin(startAngle) * 0.78 * R,
+      );
       ctx.stroke();
     }
 
-    ctx.fillStyle = '#bbb';
+    ctx.fillStyle = '#f0f0f0';
     ctx.fillText(
       String(k),
       Math.cos(midAngle) * 0.64 * R,
@@ -95,22 +156,141 @@ export function drawTurntable(
     );
   }
 
-  // 第 7 格起始边（判定线）3px #ff4040
-  ctx.strokeStyle = '#ff4040';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(Math.cos(hitStart) * 0.50 * R, Math.sin(hitStart) * 0.50 * R);
-  ctx.lineTo(Math.cos(hitStart) * 0.78 * R, Math.sin(hitStart) * 0.78 * R);
-  ctx.stroke();
+  const drawRadialLine = (framePos: number, color: string, width: number) => {
+    const ang = -Math.PI / 2 - framePos * STEP_RAD;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(ang) * 0.5 * R, Math.sin(ang) * 0.5 * R);
+    ctx.lineTo(Math.cos(ang) * 0.78 * R, Math.sin(ang) * 0.78 * R);
+    ctx.stroke();
+  };
+
+  // Primary 7.0 red attack boundary
+  drawRadialLine(HIT_BOUNDARY, '#ff4040', 3);
+
+  // Patch #1 secondary 7.5 boundary
+  if (view?.hasSecondSawLine) {
+    drawRadialLine(SECOND_SAW_BOUNDARY, '#ff9f43', 2.5);
+  }
+
+  // 9.0 discharge seam line
+  drawRadialLine(DISCHARGE_BOUNDARY, '#d2a8ff', 2.5);
+
+  // Reverse Draw-Slash target line (6.2) when armed (>= 7.8)
+  if (view?.sawEmbedded) {
+    drawRadialLine(RIP_TRIGGER_T, '#ffa657', 2.5);
+  }
 
   ctx.restore();
 
-  // 8. 判定指针：固定在唱片正上方（屏幕角度 -90°），0.46R 到 0.84R 的 4px 白线
-  ctx.strokeStyle = '#ffffff';
+  // Screen-fixed 12 o'clock stylus needle + pointer tip
+  const needleColor = view?.isParrying
+    ? '#79c0ff'
+    : view?.burnoutActive
+      ? '#ff4d4d'
+      : '#ffffff';
+  ctx.strokeStyle = needleColor;
   ctx.lineWidth = 4;
   ctx.lineCap = 'butt';
   ctx.beginPath();
   ctx.moveTo(cx, cy - 0.46 * R);
   ctx.lineTo(cx, cy - 0.84 * R);
   ctx.stroke();
+
+  ctx.fillStyle = needleColor;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - 0.78 * R);
+  ctx.lineTo(cx - 5, cy - 0.87 * R);
+  ctx.lineTo(cx + 5, cy - 0.87 * R);
+  ctx.closePath();
+  ctx.fill();
+
+  // Screen-fixed circular heat thermometer [0.30R .. 0.38R]
+  const heat = view?.heat ?? 0;
+  const maxHeat = Math.max(0.1, view?.maxHeat ?? 1.0);
+  const burnoutActive = view?.burnoutActive ?? false;
+  const nowMs = view?.nowMs ?? 0;
+
+  const heatR = 0.34 * R;
+  const trackW = Math.max(4, 0.075 * R);
+  const TAU = Math.PI * 2;
+  const startA = -Math.PI / 2;
+
+  ctx.save();
+  ctx.lineCap = 'butt';
+
+  // Background track
+  ctx.strokeStyle = '#222222';
+  ctx.lineWidth = trackW;
+  ctx.beginPath();
+  ctx.arc(cx, cy, heatR, 0, TAU);
+  ctx.stroke();
+
+  // Sweet spot band [75% .. 99%] (or [0.75, maxHeat - 0.01])
+  const sweetEndVal = maxHeat <= 1.0 ? 0.99 : maxHeat - 0.01;
+  if (sweetEndVal > OVERLOAD_HEAT_THRESHOLD) {
+    const sweetA0 = startA + (OVERLOAD_HEAT_THRESHOLD / maxHeat) * TAU;
+    const sweetA1 = startA + (sweetEndVal / maxHeat) * TAU;
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.42)';
+    ctx.lineWidth = trackW;
+    ctx.beginPath();
+    ctx.arc(cx, cy, heatR, sweetA0, sweetA1);
+    ctx.stroke();
+  }
+
+  // Outer ticks at 75% and 100%
+  const drawHeatTick = (val: number, color: string) => {
+    if (val > maxHeat + 1e-6) return;
+    const a = startA + (val / maxHeat) * TAU;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(
+      cx + Math.cos(a) * (heatR - trackW * 0.65),
+      cy + Math.sin(a) * (heatR - trackW * 0.65),
+    );
+    ctx.lineTo(
+      cx + Math.cos(a) * (heatR + trackW * 0.65),
+      cy + Math.sin(a) * (heatR + trackW * 0.65),
+    );
+    ctx.stroke();
+  };
+  drawHeatTick(OVERLOAD_HEAT_THRESHOLD, '#facc15');
+  drawHeatTick(1.0, '#ff4444');
+
+  // Active heat fill arc
+  const ratio = clamp(heat / maxHeat, 0, 1);
+  if (ratio > 0) {
+    let heatColor = '#f59e0b';
+    if (burnoutActive) {
+      heatColor = Math.floor(nowMs / 100) % 2 === 0 ? '#ff2d2d' : '#7f1d1d';
+    } else if (heat >= OVERLOAD_HEAT_THRESHOLD) {
+      heatColor = '#c084fc';
+    }
+    ctx.strokeStyle = heatColor;
+    ctx.lineWidth = trackW;
+    ctx.beginPath();
+    ctx.arc(cx, cy, heatR, startA, startA + ratio * TAU);
+    ctx.stroke();
+  }
+
+  // Center non-rotating heat readout hub (0.15R keeps rotating label [0.15R..0.25R] visible)
+  ctx.fillStyle = '#181818';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 0.15 * R, 0, TAU);
+  ctx.fill();
+
+  const label = burnoutActive ? '烧断' : `${Math.round(heat * 100)}%`;
+  ctx.fillStyle = burnoutActive
+    ? '#ff5555'
+    : heat >= OVERLOAD_HEAT_THRESHOLD
+      ? '#e9d5ff'
+      : '#f0f0f0';
+  ctx.font = `bold ${Math.max(10, Math.round(0.085 * R))}px sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, cx, cy);
+
+  ctx.restore();
 }

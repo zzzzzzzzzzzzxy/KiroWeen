@@ -1,11 +1,11 @@
-import { FRAMES_PER_REV, SCRATCH_SECONDS } from '../config';
 import {
   DUCK_RATIO,
   EXCERPT_OFFSET_S,
+  FRAMES_PER_REV,
   MUSIC_GAIN,
-  ROUND_MS,
+  SCRATCH_SECONDS,
   SCRATCH_SLICE_START_S,
-} from '../slice/slice-config';
+} from '../config';
 import { genChop, genScratch, reversed } from './sample-gen';
 import { loopCrossfade, normalizePeak, sliceMono } from './song';
 
@@ -54,6 +54,7 @@ export class AudioEngine {
   private _musicMuted = false;
   private _ducked = false;
   private _driftFrames: number | null = null;
+  private _workletSyncCount = 0;
   private peakSamples: Array<{ t: number; db: number }> = [];
   private _peakDbfs: number | null = null;
 
@@ -135,18 +136,26 @@ export class AudioEngine {
     }
   }
 
-  playExcerpt(when: number): AudioBufferSourceNode | null {
+  /**
+   * Play looping background track starting at Bar 41 (EXCERPT_OFFSET_S).
+   */
+  playMusic(when = this._ctx?.currentTime ?? 0): AudioBufferSourceNode | null {
     if (!this._ctx || !this.songBuffer || !this.musicGain) return null;
-    this.stopExcerpt();
+    this.stopMusic();
     const src = this._ctx.createBufferSource();
     src.buffer = this.songBuffer;
+    const offset =
+      this.songBuffer.duration > EXCERPT_OFFSET_S ? EXCERPT_OFFSET_S : 0;
+    src.loop = true;
+    src.loopStart = offset;
+    src.loopEnd = this.songBuffer.duration;
     src.connect(this.musicGain);
-    src.start(when, EXCERPT_OFFSET_S, ROUND_MS / 1000);
+    src.start(when, offset);
     this.excerptSrc = src;
     return src;
   }
 
-  stopExcerpt(): void {
+  stopMusic(): void {
     if (!this.excerptSrc) return;
     try {
       this.excerptSrc.stop();
@@ -155,6 +164,18 @@ export class AudioEngine {
     }
     this.excerptSrc.disconnect();
     this.excerptSrc = null;
+  }
+
+  get isMusicPlaying(): boolean {
+    return this.excerptSrc !== null;
+  }
+
+  playExcerpt(when: number): AudioBufferSourceNode | null {
+    return this.playMusic(when);
+  }
+
+  stopExcerpt(): void {
+    this.stopMusic();
   }
 
   duck(on: boolean): void {
@@ -188,6 +209,16 @@ export class AudioEngine {
       if (this.peakSamples[i].db > maxDb) maxDb = this.peakSamples[i].db;
     }
     this._peakDbfs = Number.isFinite(maxDb) ? maxDb : -Infinity;
+  }
+
+  /**
+   * Silently align worklet readPos and targetPos to timeline frame T without opening the gate.
+   */
+  syncTarget(T: number): void {
+    if (!this._ctx || !this.workletNode) return;
+    const pos = (T / FRAMES_PER_REV) * this.scratchLen;
+    this.workletNode.port.postMessage({ type: 'sync', pos });
+    this._workletSyncCount += 1;
   }
 
   /**
@@ -244,6 +275,10 @@ export class AudioEngine {
     return this._ctx ? this._peakDbfs : null;
   }
 
+  get masterNode(): DynamicsCompressorNode | null {
+    return this.master;
+  }
+
   get ctx(): AudioContext | null {
     return this._ctx;
   }
@@ -254,6 +289,10 @@ export class AudioEngine {
 
   get driftFrames(): number | null {
     return this._ctx ? this._driftFrames : null;
+  }
+
+  get workletSyncCount(): number {
+    return this._workletSyncCount;
   }
 
   get baseLatency(): number | null {

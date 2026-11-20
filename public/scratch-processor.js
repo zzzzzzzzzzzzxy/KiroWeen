@@ -21,6 +21,13 @@ class ScratchProcessor extends AudioWorkletProcessor {
         this.targetPos = msg.pos;
       } else if (msg.type === 'release') {
         this.targetPos = this.readPos;
+      } else if (msg.type === 'sync') {
+        if (typeof msg.pos === 'number' && Number.isFinite(msg.pos)) {
+          this.readPos = msg.pos;
+          this.targetPos = msg.pos;
+          this.hasTarget = true;
+          this.gate = 0;
+        }
       }
     };
   }

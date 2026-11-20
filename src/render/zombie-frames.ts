@@ -5,6 +5,12 @@ export interface ZombiePose {
   arm: number;
 }
 
+export interface ZombieVisualFlags {
+  isParrying?: boolean;
+  burnoutActive?: boolean;
+  nowMs?: number;
+}
+
 export const ZOMBIE_POSES: readonly ZombiePose[] = [
   { lean: 5, legF: 20, legB: -20, arm: -30 },   // 0: 行走
   { lean: 5, legF: 10, legB: -10, arm: -25 },   // 1: 行走
@@ -28,6 +34,7 @@ export function drawZombie(
   x: number,
   groundY: number,
   Hz: number,
+  flags?: ZombieVisualFlags,
 ): void {
   const idx = ((Math.floor(frameIndex) % 12) + 12) % 12;
   const pose = ZOMBIE_POSES[idx];
@@ -48,9 +55,15 @@ export function drawZombie(
 
   ctx.beginPath();
   ctx.moveTo(hipX, hipY);
-  ctx.lineTo(hipX + Math.sin(legBRad) * legLen, hipY + Math.cos(legBRad) * legLen);
+  ctx.lineTo(
+    hipX + Math.sin(legBRad) * legLen,
+    hipY + Math.cos(legBRad) * legLen,
+  );
   ctx.moveTo(hipX, hipY);
-  ctx.lineTo(hipX + Math.sin(legFRad) * legLen, hipY + Math.cos(legFRad) * legLen);
+  ctx.lineTo(
+    hipX + Math.sin(legFRad) * legLen,
+    hipY + Math.cos(legFRad) * legLen,
+  );
   ctx.stroke();
 
   // 2. 躯干（矩形，底边中点在髋部，绕髋部旋转 +lean）
@@ -66,7 +79,7 @@ export function drawZombie(
   const headY = hipY - Math.cos(leanRad) * 0.48 * Hz;
   ctx.fillStyle = '#9fb08c';
   ctx.beginPath();
-  ctx.arc(headX, headY, 0.10 * Hz, 0, Math.PI * 2);
+  ctx.arc(headX, headY, 0.1 * Hz, 0, Math.PI * 2);
   ctx.fill();
 
   // 4. 手臂（线段，线宽 0.06Hz，从肩部出发）
@@ -76,7 +89,7 @@ export function drawZombie(
   const handX = shoulderX + Math.sin(armRad) * armLen;
   const handY = shoulderY + Math.cos(armRad) * armLen;
 
-  ctx.strokeStyle = '#6f7d63';
+  ctx.strokeStyle = flags?.burnoutActive ? '#5a4a4a' : '#6f7d63';
   ctx.lineWidth = 0.06 * Hz;
   ctx.lineCap = 'round';
   ctx.beginPath();
@@ -88,7 +101,60 @@ export function drawZombie(
   ctx.save();
   ctx.translate(handX, handY);
   ctx.rotate(Math.PI / 2 - armRad);
-  ctx.fillStyle = idx === 7 || idx === 8 ? '#e04848' : '#c8c8c8';
+  ctx.fillStyle = flags?.burnoutActive
+    ? '#555555'
+    : idx === 7 || idx === 8
+      ? '#e04848'
+      : '#c8c8c8';
   ctx.fillRect(0, -0.035 * Hz, 0.32 * Hz, 0.07 * Hz);
   ctx.restore();
+
+  // 6. 招架盾弧线（蓝区 Parry Stance）
+  if (flags?.isParrying) {
+    ctx.save();
+    ctx.strokeStyle = '#79c0ff';
+    ctx.lineWidth = Math.max(3, 0.035 * Hz);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(
+      hipX + 0.1 * Hz,
+      hipY - 0.22 * Hz,
+      0.34 * Hz,
+      -0.42 * Math.PI,
+      0.36 * Math.PI,
+    );
+    ctx.stroke();
+
+    ctx.globalAlpha = 0.24;
+    ctx.strokeStyle = '#388bfd';
+    ctx.lineWidth = Math.max(7, 0.07 * Hz);
+    ctx.beginPath();
+    ctx.arc(
+      hipX + 0.1 * Hz,
+      hipY - 0.22 * Hz,
+      0.34 * Hz,
+      -0.42 * Math.PI,
+      0.36 * Math.PI,
+    );
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 7. 烧断冒黑烟提示（Burnout Lockout）
+  if (flags?.burnoutActive) {
+    const t = ((flags.nowMs ?? 0) % 600) / 600;
+    ctx.save();
+    for (let i = 0; i < 3; i++) {
+      const phase = (t + i / 3) % 1;
+      const sx = handX + Math.sin(phase * Math.PI * 2 + i) * 0.06 * Hz;
+      const sy = handY - phase * 0.28 * Hz;
+      const sr = (0.04 + phase * 0.05) * Hz;
+      ctx.globalAlpha = (1 - phase) * 0.72;
+      ctx.fillStyle = i === 0 ? '#7f1d1d' : '#1f1f1f';
+      ctx.beginPath();
+      ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
 }

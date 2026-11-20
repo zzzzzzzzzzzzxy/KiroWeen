@@ -1,4 +1,4 @@
-import { EXCERPT_OFFSET_S, SONG_SHA256, SONG_URL } from '../slice/slice-config';
+import { EXCERPT_OFFSET_S, SONG_SHA256, SONG_URL } from '../config';
 
 /** 多声道平均成单声道，[startS, startS + durS) 截取，线性插值重采样到 dstRate */
 export function sliceMono(

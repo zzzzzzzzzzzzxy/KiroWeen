@@ -1,14 +1,17 @@
 import type { AudioEngine } from '../audio/audio-engine';
 import { hitsPerSecond, type GameState } from '../core/game-state';
-import { sectionAt } from '../slice/chart';
-import { stakeHp, type RoundState } from '../slice/round';
+import { sectorIdOfFrame, type SectorId } from '../record/sector';
 import type { LatencyMeter } from './latency';
 
-export interface HudRoundInfo {
-  round: RoundState;
-  roundMs: number;
-  clockKind: 'real' | 'fake';
-  jitterP95: number | null;
+export interface HudDemoInfo {
+  omega: number;
+  sector: SectorId;
+  heat: number;
+  maxHeat: number;
+  isParrying: boolean;
+  burnoutActive: boolean;
+  sawEmbedded: boolean;
+  motorActive: boolean;
   measuredDownbeatS: number | null;
 }
 
@@ -22,7 +25,8 @@ export class DebugHud {
     audio: AudioEngine,
     latency: LatencyMeter,
     now: number,
-    roundInfo?: HudRoundInfo,
+    layoutW: number,
+    demoInfo?: HudDemoInfo,
   ): void {
     if (this.lastFrameTs > 0) {
       const dt = now - this.lastFrameTs;
@@ -51,47 +55,49 @@ export class DebugHud {
         ? `${audio.peakDbfs.toFixed(1)} dBFS`
         : 'null';
 
+    const sec = demoInfo?.sector ?? sectorIdOfFrame(state.frameIndex);
+    const omega = demoInfo?.omega ?? state.omega;
+    const heat = demoInfo?.heat ?? state.heatState.heat;
+    const maxHeat = demoInfo?.maxHeat ?? state.heatState.maxHeat;
+    const isParrying = demoInfo?.isParrying ?? state.isParrying;
+    const burnoutActive = demoInfo?.burnoutActive ?? state.burnoutActive;
+    const sawEmbedded = demoInfo?.sawEmbedded ?? state.sawEmbedded;
+    const motorActive = demoInfo?.motorActive ?? !state.grabbing;
+    const downbeatStr =
+      demoInfo?.measuredDownbeatS !== null &&
+      demoInfo?.measuredDownbeatS !== undefined
+        ? `${demoInfo.measuredDownbeatS.toFixed(3)}s`
+        : 'null';
+
     const lines = [
-      `fps: ${this.fps.toFixed(1)}`,
-      `theta: ${thetaDeg.toFixed(1)} deg | T: ${state.T.toFixed(2)} | frame: ${state.frameIndex}`,
+      `fps: ${this.fps.toFixed(1)} | motor: ${motorActive ? 'ON' : 'HOLD'} | w: ${omega.toFixed(2)} rad/s`,
+      `theta: ${thetaDeg.toFixed(1)} deg | T: ${state.T.toFixed(2)} | f: ${state.frameIndex} (${sec})`,
       `x: ${state.x.toFixed(1)} [${state.xMin.toFixed(1)}, ${state.xMax.toFixed(1)}]`,
+      `heat: ${(heat * 100).toFixed(1)}% / ${(maxHeat * 100).toFixed(0)}% | parry: ${isParrying} | ripArm: ${sawEmbedded} | burn: ${burnoutActive}`,
       `hits: ${state.hitsNormal} norm / ${state.hitsCrit} crit | rate: ${hps}/s`,
-      `lat p50/p95/max: ${stats.p50.toFixed(1)} / ${stats.p95.toFixed(1)} / ${stats.max.toFixed(1)} ms`,
-      `draw p95: ${stats.drawP95.toFixed(2)} ms`,
-      `audio drift: ${drift} | base: ${baseLat} | out: ${outLat}`,
-      `peak: ${peak}`,
+      `lat p50/p95/max: ${stats.p50.toFixed(1)}/${stats.p95.toFixed(1)}/${stats.max.toFixed(1)}ms | draw95: ${stats.drawP95.toFixed(2)}ms`,
+      `audio drift: ${drift} | base: ${baseLat} | out: ${outLat} | syncs: ${audio.workletSyncCount}`,
+      `peak: ${peak} | downbeat: ${downbeatStr}`,
     ];
 
-    if (roundInfo) {
-      const { round, roundMs, clockKind, jitterP95, measuredDownbeatS } =
-        roundInfo;
-      const sec = sectionAt(roundMs);
-      const jitterStr = jitterP95 !== null ? jitterP95.toFixed(2) : 'null';
-      const dbStr =
-        measuredDownbeatS !== null ? measuredDownbeatS.toFixed(3) : 'null';
-      lines.push(
-        `round: ${round.phase} ${roundMs.toFixed(0)}ms | section: ${sec ?? 'null'}`,
-        `score: ${Math.round(round.score.score)} combo: ${round.score.combo} stake: ${Math.round(stakeHp(round))}`,
-        `clock: ${clockKind} jitterP95: ${jitterStr}ms | downbeat: ${dbStr}s`,
-      );
-    }
-
-    const lineH = 16;
+    const lineH = 15;
     const padX = 8;
-    const padY = 6;
-    const boxW = 410;
+    const padY = 5;
+    const boxW = Math.min(440, Math.max(200, layoutW - 16));
+    const boxX = 8;
+    const boxY = 54;
     const boxH = lines.length * lineH + padY * 2;
 
     ctx.save();
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
-    ctx.fillRect(8, 8, boxW, boxH);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+    ctx.fillRect(boxX, boxY, boxW, boxH);
 
-    ctx.font = '12px monospace';
+    ctx.font = '11px monospace';
     ctx.fillStyle = '#e0e0e0';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     for (let i = 0; i < lines.length; i++) {
-      ctx.fillText(lines[i], 8 + padX, 8 + padY + i * lineH);
+      ctx.fillText(lines[i], boxX + padX, boxY + padY + i * lineH, boxW - padX * 2);
     }
     ctx.restore();
   }
