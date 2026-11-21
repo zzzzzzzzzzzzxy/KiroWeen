@@ -59,19 +59,15 @@ describe('turntable-input hybrid & full lower-screen grab', () => {
   it('computes horizontal-primary delta without center inversion or deadzone', () => {
     const cx = 640;
     const R = 140;
-    // Pure horizontal right at center gives dx / (0.45 * R)
     expect(computeHybridDeltaTheta(cx, 20, 0, cx, R)).toBeCloseTo(
       20 / (HYBRID_X_SCALE * R),
       8,
     );
-    // Vertical drag at center (|relX| <= 0.35R) has wEdge = 0
     expect(computeHybridDeltaTheta(cx, 0, 20, cx, R)).toBe(0);
-    // Vertical drag on far right edge (|relX| >= 0.80R) has wEdge = 1, clockwise
     expect(computeHybridDeltaTheta(cx + 0.85 * R, 0, 20, cx, R)).toBeCloseTo(
       20 / (HYBRID_Y_SCALE * R),
       8,
     );
-    // Vertical drag on far left edge (dy > 0 -> counter-clockwise)
     expect(computeHybridDeltaTheta(cx - 0.85 * R, 0, 20, cx, R)).toBeCloseTo(
       -20 / (HYBRID_Y_SCALE * R),
       8,
@@ -112,7 +108,6 @@ describe('turntable-input hybrid & full lower-screen grab', () => {
       onPointerDownElsewhere: (x, y) => elsewhere.push({ x, y }),
     });
 
-    // Upper screen y < bfH -> elsewhere
     target.dispatch('pointerdown', {
       pointerId: 1,
       clientX: 40,
@@ -122,7 +117,6 @@ describe('turntable-input hybrid & full lower-screen grab', () => {
     expect(elsewhere).toEqual([{ x: 40, y: layout.bfH - 1 }]);
     expect(grabs.length).toBe(0);
 
-    // Corner of lower screen y >= bfH (far outside old 0.83R ring!) -> grabs
     target.dispatch('pointerdown', {
       pointerId: 1,
       clientX: 12,
@@ -131,7 +125,6 @@ describe('turntable-input hybrid & full lower-screen grab', () => {
     });
     expect(grabs.length).toBe(1);
 
-    // Horizontal move drives rotation
     target.dispatch('pointermove', {
       pointerId: 1,
       clientX: 32,
@@ -145,7 +138,6 @@ describe('turntable-input hybrid & full lower-screen grab', () => {
     target.dispatch('pointerup', { pointerId: 1, timeStamp: 50 });
     expect(releases.length).toBe(1);
 
-    // canGrab returning false delegates to elsewhere even when y >= bfH
     allowGrab = false;
     target.dispatch('pointerdown', {
       pointerId: 2,
@@ -197,7 +189,6 @@ describe('turntable-input hybrid & full lower-screen grab', () => {
     expect(samples[0]).toBeCloseTo(110 / WHEEL_SENSITIVITY_PX, 8);
     expect(releases.length).toBe(0);
 
-    // Another wheel event before 140ms extends the transient grab
     vi.advanceTimersByTime(WHEEL_RELEASE_MS - 20);
     target.dispatch('wheel', {
       preventDefault,

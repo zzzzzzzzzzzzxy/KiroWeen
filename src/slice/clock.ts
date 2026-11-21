@@ -1,7 +1,6 @@
 import { CLOCK_WINDOW, JUDGE_OFFSET_MS } from './slice-config';
 
 export interface RoundClock {
-  /** 把 performance.now() 时间域的时刻 perfMs 换算成局内时间（毫秒） */
   toRoundMs(perfMs: number): number;
 }
 

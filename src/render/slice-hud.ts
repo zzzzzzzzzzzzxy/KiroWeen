@@ -156,7 +156,6 @@ export class SliceHud {
     const { W, bfH, stump } = layout;
     const sec = round.phase === 'ready' ? null : sectionAt(roundMs);
 
-    // 1. 段落进度条（战场顶部，x=12，y=56，宽 W-24，高 6）
     const barX = 12;
     const barY = 12 + 36 + 8;
     const barW = W - 24;
@@ -184,7 +183,6 @@ export class SliceHud {
       }
     }
 
-    // 2. 段落名（进度条下方左对齐）
     const secLabel =
       round.phase === 'ready'
         ? '按住唱片开始'
@@ -198,7 +196,6 @@ export class SliceHud {
     fitFont(ctx, secLabel, fs(0.045, layout), W * 0.5 - 16, false);
     ctx.fillText(secLabel, 12, labelY);
 
-    // 3. 分数 & 连击（战场右上，进度条下方右对齐）
     const scoreStr = `${Math.round(round.score.score)}`;
     ctx.fillStyle = '#ffffff';
     ctx.textAlign = 'right';
@@ -226,7 +223,6 @@ export class SliceHud {
       ctx.fillText(comboText, W - 12, labelY + scoreSize + 4);
     }
 
-    // 4. 受击桩破坏值条（受击桩正上方）
     const hpW = stump.w * 2;
     const hpH = 8;
     const hpX = stump.x + stump.w / 2 - hpW / 2;
@@ -237,7 +233,6 @@ export class SliceHud {
     ctx.fillStyle = '#cc3333';
     ctx.fillRect(hpX, hpY, hpW * hpRatio, hpH);
 
-    // 5. 判定文字（受击桩左上方）
     if (this.judgeText) {
       const age = now - this.judgeText.since;
       if (age >= 0 && age < JUDGE_TEXT_MS) {
@@ -257,7 +252,6 @@ export class SliceHud {
       }
     }
 
-    // 6. 段落切换横幅（战场中央）
     if (this.banner && round.phase === 'playing') {
       const age = now - this.banner.since;
       if (age >= 0 && age < BANNER_MS) {
@@ -277,7 +271,6 @@ export class SliceHud {
       }
     }
 
-    // 7. 音乐加载提示（加载未完成时）
     if (this.songLoading && round.phase === 'ready') {
       const msg = '音乐加载中…';
       ctx.save();
@@ -341,7 +334,6 @@ export class SliceHud {
       ctx.fillText('按住唱片再来一局', W / 2, y);
     }
 
-    // 底部 8px 署名
     ctx.fillStyle = '#888888';
     ctx.textBaseline = 'bottom';
     fitFont(ctx, ATTRIBUTION, fs(0.028, layout), W - 24, false);

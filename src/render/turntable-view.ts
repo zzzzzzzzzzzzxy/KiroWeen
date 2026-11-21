@@ -35,43 +35,36 @@ export function drawTurntable(
   const { W, bfH, ttH, disc } = layout;
   const { cx, cy, R } = disc;
 
-  // Lower turntable background
   ctx.fillStyle = '#1a1a1a';
   ctx.fillRect(0, bfH, W, ttH);
 
-  // Rotating vinyl disc
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(theta);
 
-  // Disc base #111
   ctx.fillStyle = '#111';
   ctx.beginPath();
   ctx.arc(0, 0, R, 0, Math.PI * 2);
   ctx.fill();
 
-  // Outer groove ring [0.80R, 1.00R]
   ctx.strokeStyle = '#2d2d2d';
   ctx.lineWidth = 0.2 * R;
   ctx.beginPath();
   ctx.arc(0, 0, 0.9 * R, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Mid sector track base [0.50R, 0.78R]
   ctx.strokeStyle = '#242424';
   ctx.lineWidth = 0.28 * R;
   ctx.beginPath();
   ctx.arc(0, 0, 0.64 * R, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Inner ring [0.28R, 0.48R]
   ctx.strokeStyle = '#2a2a2a';
   ctx.lineWidth = 0.2 * R;
   ctx.beginPath();
   ctx.arc(0, 0, 0.38 * R, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Center label circle 0.25R + white rotation indicator
   ctx.fillStyle = '#444';
   ctx.beginPath();
   ctx.arc(0, 0, 0.25 * R, 0, Math.PI * 2);
@@ -84,7 +77,6 @@ export function drawTurntable(
   ctx.lineTo(0, -0.25 * R);
   ctx.stroke();
 
-  // 4 functional sectors [0.50R, 0.78R]
   for (let i = 0; i < DEMO_SECTORS.length; i++) {
     const sec = DEMO_SECTORS[i];
     const a0 = -Math.PI / 2 - sec.frameStart * STEP_RAD;
@@ -111,7 +103,6 @@ export function drawTurntable(
     ctx.restore();
   }
 
-  // Active Parry highlight on frames 5..6
   if (view?.isParrying) {
     const pA0 = -Math.PI / 2 - 5 * STEP_RAD;
     const pA1 = -Math.PI / 2 - 7 * STEP_RAD;
@@ -124,7 +115,6 @@ export function drawTurntable(
     ctx.stroke();
   }
 
-  // 12 frame ticks and numbers
   ctx.font = 'bold 12px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -166,25 +156,20 @@ export function drawTurntable(
     ctx.stroke();
   };
 
-  // Primary 7.0 red attack boundary
   drawRadialLine(HIT_BOUNDARY, '#ff4040', 3);
 
-  // Patch #1 secondary 7.5 boundary
   if (view?.hasSecondSawLine) {
     drawRadialLine(SECOND_SAW_BOUNDARY, '#ff9f43', 2.5);
   }
 
-  // 9.0 discharge seam line
   drawRadialLine(DISCHARGE_BOUNDARY, '#d2a8ff', 2.5);
 
-  // Reverse Draw-Slash target line (6.2) when armed (>= 7.8)
   if (view?.sawEmbedded) {
     drawRadialLine(RIP_TRIGGER_T, '#ffa657', 2.5);
   }
 
   ctx.restore();
 
-  // Screen-fixed 12 o'clock stylus needle + pointer tip
   const needleColor = view?.isParrying
     ? '#79c0ff'
     : view?.burnoutActive
@@ -206,7 +191,6 @@ export function drawTurntable(
   ctx.closePath();
   ctx.fill();
 
-  // Screen-fixed circular heat thermometer [0.30R .. 0.38R]
   const heat = view?.heat ?? 0;
   const maxHeat = Math.max(0.1, view?.maxHeat ?? 1.0);
   const burnoutActive = view?.burnoutActive ?? false;
@@ -220,14 +204,12 @@ export function drawTurntable(
   ctx.save();
   ctx.lineCap = 'butt';
 
-  // Background track
   ctx.strokeStyle = '#222222';
   ctx.lineWidth = trackW;
   ctx.beginPath();
   ctx.arc(cx, cy, heatR, 0, TAU);
   ctx.stroke();
 
-  // Sweet spot band [75% .. 99%] (or [0.75, maxHeat - 0.01])
   const sweetEndVal = maxHeat <= 1.0 ? 0.99 : maxHeat - 0.01;
   if (sweetEndVal > OVERLOAD_HEAT_THRESHOLD) {
     const sweetA0 = startA + (OVERLOAD_HEAT_THRESHOLD / maxHeat) * TAU;
@@ -239,7 +221,6 @@ export function drawTurntable(
     ctx.stroke();
   }
 
-  // Outer ticks at 75% and 100%
   const drawHeatTick = (val: number, color: string) => {
     if (val > maxHeat + 1e-6) return;
     const a = startA + (val / maxHeat) * TAU;
@@ -259,7 +240,6 @@ export function drawTurntable(
   drawHeatTick(OVERLOAD_HEAT_THRESHOLD, '#facc15');
   drawHeatTick(1.0, '#ff4444');
 
-  // Active heat fill arc
   const ratio = clamp(heat / maxHeat, 0, 1);
   if (ratio > 0) {
     let heatColor = '#f59e0b';
@@ -275,7 +255,6 @@ export function drawTurntable(
     ctx.stroke();
   }
 
-  // Center non-rotating heat readout hub (0.15R keeps rotating label [0.15R..0.25R] visible)
   ctx.fillStyle = '#181818';
   ctx.beginPath();
   ctx.arc(cx, cy, 0.15 * R, 0, TAU);

@@ -17,11 +17,6 @@ export interface TurntableInputHandlers {
   onPointerDownElsewhere(x: number, y: number): void;
 }
 
-/**
- * Horizontal-primary + edge-weighted vertical hybrid scratch angular delta.
- * Rightward drag always rotates clockwise (+), leftward always counter-clockwise (-);
- * outer edges smoothly blend vertical tangential motion.
- */
 export function computeHybridDeltaTheta(
   x: number,
   dx: number,
@@ -40,9 +35,6 @@ export function computeHybridDeltaTheta(
   );
 }
 
-/**
- * Convert trackpad/mouse wheel delta into scratch angular delta.
- */
 export function computeWheelDeltaTheta(
   deltaX: number,
   deltaY: number,
@@ -100,7 +92,6 @@ export function attachTurntableInput(
     try {
       canvas.setPointerCapture(e.pointerId);
     } catch {
-      // Synthetic PointerEvents may throw on setPointerCapture; safe to ignore.
     }
     if (!wasGrabbing) {
       handlers.onGrab(e);

@@ -58,9 +58,6 @@ export class AudioEngine {
   private peakSamples: Array<{ t: number; db: number }> = [];
   private _peakDbfs: number | null = null;
 
-  /**
-   * Synchronously initialize AudioContext on first user gesture, or resume if suspended.
-   */
   start(): void {
     if (this._ctx) {
       if (this._ctx.state === 'suspended') {
@@ -119,7 +116,6 @@ export class AudioEngine {
         this.workletNode = node;
       })
       .catch(() => {
-        // Ignore module load errors if context is closed or unavailable
       });
   }
 
@@ -136,9 +132,6 @@ export class AudioEngine {
     }
   }
 
-  /**
-   * Play looping background track starting at Bar 41 (EXCERPT_OFFSET_S).
-   */
   playMusic(when = this._ctx?.currentTime ?? 0): AudioBufferSourceNode | null {
     if (!this._ctx || !this.songBuffer || !this.musicGain) return null;
     this.stopMusic();
@@ -160,7 +153,6 @@ export class AudioEngine {
     try {
       this.excerptSrc.stop();
     } catch {
-      // Ignore if already stopped
     }
     this.excerptSrc.disconnect();
     this.excerptSrc = null;
@@ -211,9 +203,6 @@ export class AudioEngine {
     this._peakDbfs = Number.isFinite(maxDb) ? maxDb : -Infinity;
   }
 
-  /**
-   * Silently align worklet readPos and targetPos to timeline frame T without opening the gate.
-   */
   syncTarget(T: number): void {
     if (!this._ctx || !this.workletNode) return;
     const pos = (T / FRAMES_PER_REV) * this.scratchLen;
@@ -221,26 +210,17 @@ export class AudioEngine {
     this._workletSyncCount += 1;
   }
 
-  /**
-   * Send target sample position locked to timeline frame T. Drops if worklet is not ready.
-   */
   setTarget(T: number): void {
     if (!this._ctx || !this.workletNode) return;
     const pos = (T / FRAMES_PER_REV) * this.scratchLen;
     this.workletNode.port.postMessage({ type: 'target', pos });
   }
 
-  /**
-   * Release scratch pointer so worklet fades out in place.
-   */
   release(): void {
     if (!this._ctx || !this.workletNode) return;
     this.workletNode.port.postMessage({ type: 'release' });
   }
 
-  /**
-   * Play hit sound immediately (normal chop or reversed crit chop).
-   */
   playHit(crit: boolean): void {
     if (!this._ctx || !this.master) return;
     const buf = crit ? this.chopReversed : this.chopBuffer;
@@ -255,9 +235,6 @@ export class AudioEngine {
     src.start(this._ctx.currentTime);
   }
 
-  /**
-   * Toggle music mute state. No-op when AudioContext is not created.
-   */
   toggleMusicMute(): boolean {
     if (!this._ctx || !this.musicGain) return this._musicMuted;
     this._musicMuted = !this._musicMuted;

@@ -83,18 +83,15 @@ export function drawBattlefield(
 ): void {
   const { W, bfH, groundY, Hz, stump } = layout;
 
-  // 1. 战场背景与地面
   ctx.fillStyle = '#262626';
   ctx.fillRect(0, 0, W, groundY);
 
   ctx.fillStyle = '#3a3a3a';
   ctx.fillRect(0, groundY, W, bfH - groundY);
 
-  // 2. 受击桩（Stage 1 靶桩）
   ctx.fillStyle = stumpFlashing ? '#ffffff' : '#6b6b6b';
   ctx.fillRect(stump.x, stump.y, stump.w, stump.h);
 
-  // 3. 僵尸
   drawZombie(ctx, state.frameIndex, state.x, groundY, Hz, zombieFlags);
 }
 
@@ -109,7 +106,6 @@ export function draw(
 ): void {
   const { shake, stumpFlashing, turntableView, songLoading } = renderState;
 
-  // 1. 战场层（受抖动影响，裁剪在战场区域内）+ 伤害数字
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, 0, layout.W, layout.bfH);
@@ -125,10 +121,8 @@ export function draw(
   damageNumbers.draw(ctx, layout, now);
   ctx.restore();
 
-  // 2. 转盘层（不受抖动影响）
   drawTurntable(ctx, layout, state.theta, turntableView);
 
-  // 3. 音乐按钮（右上角，战场内，120 × 36 CSS px，距边 12px）
   const { muteBtn, hudWave, hudHp } = getTopHudRects(layout);
   ctx.fillStyle = '#333';
   ctx.fillRect(muteBtn.x, muteBtn.y, muteBtn.w, muteBtn.h);
@@ -146,7 +140,6 @@ export function draw(
     muteBtn.y + muteBtn.h / 2,
   );
 
-  // 4. 顶部 Stage 1 紧凑遥测条（绝不与静音按钮重叠）
   const sectorId = sectorIdOfFrame(state.frameIndex);
   const sectorSpec = getSectorSpec(sectorId);
 
@@ -197,7 +190,6 @@ export function draw(
   ctx.fillText(statusTag, hudHp.x + hudHp.w / 2, hudHp.y + hudHp.h / 2);
   ctx.restore();
 
-  // 5. 提示文字（战场左下角）
   const hint = songLoading
     ? '音频加载中… 下半屏左右搓盘：绿行进 · 蓝停稳招架 · 红连斩/7.8→6.2拔刀 · 75%+滑入紫放紫电'
     : '按住下半屏左右搓盘：绿(0-4)行进 · 蓝(5-6)停稳招架 · 红(7-8)连斩/7.8→6.2拔刀 · 75%+滑入紫(9-11)放紫电';

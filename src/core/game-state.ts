@@ -90,7 +90,6 @@ export interface GameState {
   lastSampleTime: number;
   grabbing: boolean;
 
-  // Demo 4-sector, motor, heat & parry fields
   omega: number;
   heatState: HeatState;
   burnoutActive: boolean;
@@ -173,7 +172,6 @@ export function createGameState(bounds: {
   };
 }
 
-/** 开始一次搓盘（pointerdown 抓取成功时调用，time = 该 pointerdown 的 timeStamp）：s.lastSampleTime = time */
 export function beginGrab(s: GameState, time: number): void {
   s.lastSampleTime = time;
   s.lastDemoSampleTime = time;
@@ -204,9 +202,6 @@ export function computeIsParrying(s: GameState, nowMs: number): boolean {
   return still || inGrace;
 }
 
-/** 更新可变边界（窗口 resize 时调用）。x 按比例重映射：
- *  ratio = oldMax > oldMin ? (x − oldMin) / (oldMax − oldMin) : 1；
- *  x = newMin + ratio × (newMax − newMin)，再 clamp */
 export function setBounds(
   s: GameState,
   b: { xMin: number; xMax: number; stridePx: number },
@@ -230,7 +225,6 @@ function pruneHitTimes(s: GameState, nowMs: number): void {
   s.hitTimes.length = writeIdx;
 }
 
-/** 每个输入样本调用一次。time 用 PointerEvent.timeStamp（毫秒）。返回本样本产生的命中 */
 export function applyRotation(
   s: GameState,
   dTheta: number,
@@ -366,7 +360,6 @@ function stepDemoRotation(
 
   const events: ActionEvent[] = [];
 
-  // Red sector heating & burnout check (ordered before 9.0 discharge)
   const redRad = redRadOverlap(a, b, fpr);
   if (!s.burnoutActive && redRad > 0) {
     s.heatState.heat += redRad * HEAT_GAIN_PER_RAD;
@@ -386,7 +379,6 @@ function stepDemoRotation(
     }
   }
 
-  // Reverse Draw-Slash (sawEmbedded) arm / trigger / disarm
   const wasSawEmbeddedOnEntry = s.sawEmbedded;
   let ripTriggered = false;
 
@@ -429,7 +421,6 @@ function stepDemoRotation(
     s.sawEmbedded = false;
   }
 
-  // Red sector boundary crossings (7.0 Cleave/Chainsaw & Patch #1 7.5 Chainsaw)
   if (!s.burnoutActive) {
     for (const { dir, line } of crossingLines(a, b, HIT_BOUNDARY, fpr)) {
       const tc = tcOf(line);
@@ -487,7 +478,6 @@ function stepDemoRotation(
     }
   }
 
-  // Purple sector 9.0 crossings (Overload Burst & Patch #3 Seam Arc)
   for (const { dir, line } of crossingLines(a, b, DISCHARGE_BOUNDARY, fpr)) {
     const tc = tcOf(line);
     let discharged = false;

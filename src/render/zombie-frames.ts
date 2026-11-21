@@ -12,18 +12,18 @@ export interface ZombieVisualFlags {
 }
 
 export const ZOMBIE_POSES: readonly ZombiePose[] = [
-  { lean: 5, legF: 20, legB: -20, arm: -30 },   // 0: 行走
-  { lean: 5, legF: 10, legB: -10, arm: -25 },   // 1: 行走
-  { lean: 5, legF: 0, legB: 0, arm: -20 },      // 2: 行走
-  { lean: 5, legF: -20, legB: 20, arm: -30 },   // 3: 行走
-  { lean: 5, legF: -10, legB: 10, arm: -25 },   // 4: 行走
-  { lean: 5, legF: 0, legB: 0, arm: -20 },      // 5: 行走
-  { lean: -5, legF: 15, legB: -15, arm: 200 },  // 6: 举锯
-  { lean: 20, legF: 25, legB: -10, arm: 70 },   // 7: 劈中
-  { lean: 22, legF: 25, legB: -10, arm: 65 },   // 8: 嵌入
-  { lean: 12, legF: 15, legB: -10, arm: 30 },   // 9: 拔出
-  { lean: 8, legF: 5, legB: -5, arm: 0 },       // 10: 复位
-  { lean: 5, legF: 0, legB: 0, arm: -15 },      // 11: 复位
+  { lean: 5, legF: 20, legB: -20, arm: -30 },
+  { lean: 5, legF: 10, legB: -10, arm: -25 },
+  { lean: 5, legF: 0, legB: 0, arm: -20 },
+  { lean: 5, legF: -20, legB: 20, arm: -30 },
+  { lean: 5, legF: -10, legB: 10, arm: -25 },
+  { lean: 5, legF: 0, legB: 0, arm: -20 },
+  { lean: -5, legF: 15, legB: -15, arm: 200 },
+  { lean: 20, legF: 25, legB: -10, arm: 70 },
+  { lean: 22, legF: 25, legB: -10, arm: 65 },
+  { lean: 12, legF: 15, legB: -10, arm: 30 },
+  { lean: 8, legF: 5, legB: -5, arm: 0 },
+  { lean: 5, legF: 0, legB: 0, arm: -15 },
 ];
 
 const DEG_TO_RAD = Math.PI / 180;
@@ -48,7 +48,6 @@ export function drawZombie(
   const legBRad = pose.legB * DEG_TO_RAD;
   const armRad = pose.arm * DEG_TO_RAD;
 
-  // 1. 腿 ×2（线段，线宽 0.07Hz，圆端）
   ctx.strokeStyle = '#6f7d63';
   ctx.lineWidth = 0.07 * Hz;
   ctx.lineCap = 'round';
@@ -66,7 +65,6 @@ export function drawZombie(
   );
   ctx.stroke();
 
-  // 2. 躯干（矩形，底边中点在髋部，绕髋部旋转 +lean）
   ctx.save();
   ctx.translate(hipX, hipY);
   ctx.rotate(leanRad);
@@ -74,7 +72,6 @@ export function drawZombie(
   ctx.fillRect(-0.11 * Hz, -0.38 * Hz, 0.22 * Hz, 0.38 * Hz);
   ctx.restore();
 
-  // 3. 头（圆，跟随躯干顶端）
   const headX = hipX + Math.sin(leanRad) * 0.48 * Hz;
   const headY = hipY - Math.cos(leanRad) * 0.48 * Hz;
   ctx.fillStyle = '#9fb08c';
@@ -82,7 +79,6 @@ export function drawZombie(
   ctx.arc(headX, headY, 0.1 * Hz, 0, Math.PI * 2);
   ctx.fill();
 
-  // 4. 手臂（线段，线宽 0.06Hz，从肩部出发）
   const shoulderX = hipX + Math.sin(leanRad) * 0.33 * Hz;
   const shoulderY = hipY - Math.cos(leanRad) * 0.33 * Hz;
   const armLen = 0.24 * Hz;
@@ -97,7 +93,6 @@ export function drawZombie(
   ctx.lineTo(handX, handY);
   ctx.stroke();
 
-  // 5. 锯片（矩形，沿手臂方向从手部延伸）
   ctx.save();
   ctx.translate(handX, handY);
   ctx.rotate(Math.PI / 2 - armRad);
@@ -109,7 +104,6 @@ export function drawZombie(
   ctx.fillRect(0, -0.035 * Hz, 0.32 * Hz, 0.07 * Hz);
   ctx.restore();
 
-  // 6. 招架盾弧线（蓝区 Parry Stance）
   if (flags?.isParrying) {
     ctx.save();
     ctx.strokeStyle = '#79c0ff';
@@ -140,7 +134,6 @@ export function drawZombie(
     ctx.restore();
   }
 
-  // 7. 烧断冒黑烟提示（Burnout Lockout）
   if (flags?.burnoutActive) {
     const t = ((flags.nowMs ?? 0) % 600) / 600;
     ctx.save();

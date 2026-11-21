@@ -12,12 +12,10 @@ function buildJudgePoints(): JudgePoint[] {
   const pts: JudgePoint[] = [];
   let id = 0;
 
-  // ① 开路：第 1–4 小节，每小节第 3 拍
   for (let k = 0; k < 4; k++) {
     pts.push({ id: id++, section: 'open', tMs: 2 * BEAT_MS + k * BAR_MS });
   }
 
-  // ② 倒带：第 5–8 小节，每小节第 1、3 拍
   for (let k = 0; k < 8; k++) {
     pts.push({
       id: id++,
@@ -26,9 +24,7 @@ function buildJudgePoints(): JudgePoint[] {
     });
   }
 
-  // ③ 连斩：无判拍点
 
-  // ④ 收尾：第 13–15 小节第 1、3 拍；第 16 小节每拍
   for (let k = 0; k < 6; k++) {
     pts.push({
       id: id++,

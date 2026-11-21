@@ -1,6 +1,5 @@
 import { EXCERPT_OFFSET_S, SONG_SHA256, SONG_URL } from '../config';
 
-/** 多声道平均成单声道，[startS, startS + durS) 截取，线性插值重采样到 dstRate */
 export function sliceMono(
   channels: Float32Array[],
   srcRate: number,
@@ -36,8 +35,6 @@ export function sliceMono(
   return out;
 }
 
-/** 在 [aroundS − searchMs, aroundS + searchMs] 内找最强的起音时刻（秒）。
- *  能量包络：1ms 步长、10ms 窗口的 RMS；起音强度 = max(0, env[i] − env[i − 3])；返回强度最大的 env 时刻。 */
 export function findOnset(
   mono: Float32Array,
   rate: number,

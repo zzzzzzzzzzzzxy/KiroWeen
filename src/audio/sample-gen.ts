@@ -1,8 +1,5 @@
 import { SCRATCH_SECONDS } from '../config';
 
-/**
- * Deterministic PRNG (mulberry32). Returns values in [0, 1).
- */
 export function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -28,9 +25,6 @@ function peakNormalize(buf: Float32Array): Float32Array {
   return buf;
 }
 
-/**
- * Generate 2.0s vocal-like "ahhh" scratch sample with 5ms head/tail linear fade.
- */
 export function genScratch(sampleRate: number): Float32Array {
   const len = Math.round(SCRATCH_SECONDS * sampleRate);
   const buf = new Float32Array(len);
@@ -63,9 +57,6 @@ export function genScratch(sampleRate: number): Float32Array {
   return peakNormalize(buf);
 }
 
-/**
- * Generate 0.12s chop hit sample: decayed noise + 90Hz sine thump.
- */
 export function genChop(sampleRate: number): Float32Array {
   const len = Math.round(0.12 * sampleRate);
   const buf = new Float32Array(len);
@@ -83,17 +74,14 @@ export function genChop(sampleRate: number): Float32Array {
   return peakNormalize(buf);
 }
 
-/**
- * Generate 4.8s (100 BPM, 2 bars of 4/4) backing loop: kick on beats 1 & 3, hi-hat on 8th notes.
- */
 export function genLoop(sampleRate: number): Float32Array {
   const durationSec = 4.8;
   const len = Math.round(durationSec * sampleRate);
   const buf = new Float32Array(len);
   const rng = mulberry32(1);
 
-  const kickPeriodSamples = Math.round(1.2 * sampleRate); // beats 1 and 3 (every 2 beats at 100 BPM)
-  const hatPeriodSamples = Math.round(0.3 * sampleRate); // 8th notes (0.5 beat at 100 BPM)
+  const kickPeriodSamples = Math.round(1.2 * sampleRate);
+  const hatPeriodSamples = Math.round(0.3 * sampleRate);
 
   let kickPhase = 0;
   for (let i = 0; i < len; i++) {
@@ -116,9 +104,6 @@ export function genLoop(sampleRate: number): Float32Array {
   return peakNormalize(buf);
 }
 
-/**
- * Return a new Float32Array with elements in reverse order, without mutating src.
- */
 export function reversed(src: Float32Array): Float32Array {
   const out = new Float32Array(src.length);
   for (let i = 0; i < src.length; i++) {

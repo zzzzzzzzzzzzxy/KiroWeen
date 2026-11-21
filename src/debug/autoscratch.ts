@@ -24,7 +24,6 @@ const MODE_SPECS: Record<AutoScratchMode, ModeSpec> = {
       (t <= 1.0 ? 2 * Math.PI * t : 2 * Math.PI * (2 - t)) * HYBRID_X_SCALE * R,
   },
   baby: {
-    // Oscillate horizontally across the 7.0 red attack line
     duration: 3.7,
     xOffsetPx: (t, R) => {
       const targetRad7 = (7 / 12) * Math.PI * 2;
@@ -34,7 +33,6 @@ const MODE_SPECS: Record<AutoScratchMode, ModeSpec> = {
     },
   },
   'draw-slash': {
-    // Arm past 7.8 then reverse pull past 6.2
     duration: 1.6,
     xOffsetPx: (t, R) => {
       const pxAt = (frame: number) =>
@@ -45,7 +43,6 @@ const MODE_SPECS: Record<AutoScratchMode, ModeSpec> = {
     },
   },
   overload: {
-    // Rapid red-sector heat build, then push across 9.0 into purple
     duration: 2.6,
     xOffsetPx: (t, R) => {
       const pxAt = (frame: number) =>

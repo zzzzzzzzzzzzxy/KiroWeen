@@ -173,19 +173,16 @@ describe('demo 4-sector, motor, heat & parry state', () => {
     expect(s.theta).toBeCloseTo(TWO_PI, 4);
     expect(s.omega).toBeCloseTo(OMEGA_0, 6);
 
-    // Large dt is clamped to MOTOR_MAX_DT_S (0.05s)
     const s2 = createGameState(bounds);
     tickMotor(s2, 0.5, 500, false);
     expect(s2.theta).toBeCloseTo(OMEGA_0 * MOTOR_MAX_DT_S, 9);
 
-    // Clutch brake when grabbing
     const thetaBeforeGrab = s2.theta;
     s2.grabbing = true;
     tickMotor(s2, 0.04, 540, false);
     expect(s2.theta).toBe(thetaBeforeGrab);
     expect(s2.omega).toBe(0);
 
-    // Paused freezes theta & heat
     const s3 = createGameState(bounds);
     s3.heatState.heat = 0.5;
     tickMotor(s3, 0.04, 100, true);
@@ -204,9 +201,8 @@ describe('demo 4-sector, motor, heat & parry state', () => {
     expect(s.x).toBeCloseTo(550, 6);
 
     applyDemoRotation(s, framesToRad(7), 100);
-    expect(s.x).toBeCloseTo(550, 6); // 5..12 moves 0
+    expect(s.x).toBeCloseTo(550, 6);
 
-    // Reverse 5 -> 0 in green: -5 * 0.7 * 10 = -35
     const sRev = createGameState({ xMin: 0, xMax: 1000, stridePx: 10 });
     sRev.x = 500;
     sRev.grabbing = true;
@@ -216,13 +212,11 @@ describe('demo 4-sector, motor, heat & parry state', () => {
     applyDemoRotation(sRev, framesToRad(-5), 40);
     expect(sRev.x).toBeCloseTo(515, 6);
 
-    // With backstepMult = 1.8: -5 * 0.7 * 1.8 * 10 = -63
     applyDemoRotation(sRev, framesToRad(5), 60);
     expect(sRev.x).toBeCloseTo(565, 6);
     applyDemoRotation(sRev, framesToRad(-5), 80, { backstepMult: 1.8 });
     expect(sRev.x).toBeCloseTo(502, 6);
 
-    // Clamp to [xMin, xMax]
     const sClamp = createGameState({ xMin: 100, xMax: 120, stridePx: 10 });
     sClamp.grabbing = true;
     beginGrab(sClamp, 0);
@@ -233,46 +227,39 @@ describe('demo 4-sector, motor, heat & parry state', () => {
   });
 
   it('3. blue sector (5..6) Parry Stance: |ω| < 0.5 vs <= 150ms grace', () => {
-    // Auto-spin through 5..6 never triggers Parry
     const auto = createGameState(bounds);
     for (let t = 20; t <= 1200; t += 20) {
       tickMotor(auto, 0.02, t, false);
       expect(auto.isParrying).toBe(false);
     }
 
-    // Fast swipe into frame 5: grace <= 150ms, then false while still fast
     const s = createGameState(bounds);
     s.grabbing = true;
     beginGrab(s, 0);
     applyDemoRotation(s, framesToRad(4.8), 10);
     expect(s.isParrying).toBe(false);
 
-    applyDemoRotation(s, framesToRad(0.5), 20); // enter frame 5 at t=20
+    applyDemoRotation(s, framesToRad(0.5), 20);
     expect(s.frameIndex).toBe(5);
     expect(s.isParrying).toBe(true);
 
-    // Still swiping fast inside frame 5 at t=120 (100ms elapsed <= 150ms)
     applyDemoRotation(s, framesToRad(0.2), 120);
     expect(s.isParrying).toBe(true);
 
-    // Fast swipe at t=180 (160ms elapsed > 150ms, |ω| > 0.5) -> false
     applyDemoRotation(s, framesToRad(0.3), 180);
     expect(Math.abs(s.omega)).toBeGreaterThanOrEqual(0.5);
     expect(s.isParrying).toBe(false);
 
-    // Holding still -> tickMotor decays omega to 0 after >30ms -> isParrying stays true
     tickMotor(s, 0.04, 220, false);
     expect(s.omega).toBe(0);
     expect(s.isParrying).toBe(true);
     tickMotor(s, 0.05, 520, false);
     expect(s.isParrying).toBe(true);
 
-    // Leaving into frame 7 clears isParrying
     applyDemoRotation(s, framesToRad(1.5), 540);
     expect(s.frameIndex).toBe(7);
     expect(s.isParrying).toBe(false);
 
-    // Releasing clears isParrying even in frame 5
     applyDemoRotation(s, framesToRad(-1.5), 560);
     expect(s.frameIndex).toBe(5);
     expect(s.isParrying).toBe(true);
@@ -292,7 +279,6 @@ describe('demo 4-sector, motor, heat & parry state', () => {
     expect(first[0].isCrit).toBe(false);
     expect(first[0].isRanged).toBe(false);
 
-    // Oscillating 6.9 <-> 7.1 every 10ms emits 'saw' capped at <= 20 Hits/s without burning out
     const sOsc = createGameState(bounds);
     sOsc.grabbing = true;
     beginGrab(sOsc, -1000);
@@ -309,14 +295,13 @@ describe('demo 4-sector, motor, heat & parry state', () => {
     expect(oscHits).toBeLessThanOrEqual(20);
     expect(oscHits).toBeGreaterThanOrEqual(15);
 
-    // Patch #1 dual line (7.5) reaches 30+ Hits/s across 6.95 <-> 7.55 (28ms half-cycle = ~56ms period)
     const sDualBurst = createGameState(bounds);
     sDualBurst.grabbing = true;
     beginGrab(sDualBurst, -1000);
     applyDemoRotation(sDualBurst, framesToRad(6.95), -500);
     let burstHits = 0;
     for (let i = 0; i < 18; i++) {
-      const t = i * 28; // 0..476ms (< 500ms, before burnout)
+      const t = i * 28;
       const target = i % 2 === 0 ? 7.55 : 6.95;
       const evs = applyDemoRotation(
         sDualBurst,
@@ -328,7 +313,7 @@ describe('demo 4-sector, motor, heat & parry state', () => {
         if (ev.type === 'slash' || ev.type === 'saw') burstHits += 1;
       }
     }
-    expect(burstHits).toBeGreaterThanOrEqual(16); // >= 32 Hits/s burst rate
+    expect(burstHits).toBeGreaterThanOrEqual(16);
 
     const sDual = createGameState(bounds);
     sDual.grabbing = true;
@@ -336,7 +321,7 @@ describe('demo 4-sector, motor, heat & parry state', () => {
     applyDemoRotation(sDual, framesToRad(6.95), -500);
     let dualHits = 0;
     for (let i = 0; i < 36; i++) {
-      const t = i * 28; // 0..980ms
+      const t = i * 28;
       const target = i % 2 === 0 ? 7.55 : 6.95;
       const evs = applyDemoRotation(sDual, framesToRad(target - sDual.T), t, {
         hasSecondSawLine: true,
@@ -350,24 +335,22 @@ describe('demo 4-sector, motor, heat & parry state', () => {
   });
 
   it('5. reverse Draw-Slash (T >= 7.8 -> T <= 6.2) sawEmbedded edge cases & wrap-around', () => {
-    // 6.5 -> 7.7 -> 6.0 does NOT emit 'rip'
     const s1 = createGameState(bounds);
     s1.grabbing = true;
     beginGrab(s1, 0);
     applyDemoRotation(s1, framesToRad(6.5), 10);
-    applyDemoRotation(s1, framesToRad(1.2), 20); // 7.7
+    applyDemoRotation(s1, framesToRad(1.2), 20);
     expect(s1.sawEmbedded).toBe(false);
-    const ev1 = applyDemoRotation(s1, framesToRad(-1.7), 30); // 6.0
+    const ev1 = applyDemoRotation(s1, framesToRad(-1.7), 30);
     expect(ev1.some((e) => e.type === 'rip')).toBe(false);
 
-    // 6.5 -> 7.8 -> 6.2 (exact boundary!) emits 'rip' and clears sawEmbedded
     const s2 = createGameState(bounds);
     s2.grabbing = true;
     beginGrab(s2, 0);
     applyDemoRotation(s2, framesToRad(6.5), 10);
-    applyDemoRotation(s2, framesToRad(1.3), 20); // 7.8
+    applyDemoRotation(s2, framesToRad(1.3), 20);
     expect(s2.sawEmbedded).toBe(true);
-    const ev2 = applyDemoRotation(s2, framesToRad(-1.6), 30); // 6.2
+    const ev2 = applyDemoRotation(s2, framesToRad(-1.6), 30);
     const rips2 = ev2.filter((e) => e.type === 'rip');
     expect(rips2).toHaveLength(1);
     expect(rips2[0]).toMatchObject({
@@ -377,13 +360,10 @@ describe('demo 4-sector, motor, heat & parry state', () => {
       shattersShield: true,
     });
     expect(s2.sawEmbedded).toBe(false);
-    // No stray 'saw' emitted at 7.0 during armed pullback
     expect(ev2.some((e) => e.type === 'saw')).toBe(false);
-    // Pulling further 6.2 -> 6.1 does not double trigger
     const ev2b = applyDemoRotation(s2, framesToRad(-0.1), 40);
     expect(ev2b.some((e) => e.type === 'rip')).toBe(false);
 
-    // Wrap-around: T = 12 -> 19.9 -> 18.1 emits 'rip'
     const s3 = createGameState(bounds);
     s3.grabbing = true;
     beginGrab(s3, 0);
@@ -393,72 +373,67 @@ describe('demo 4-sector, motor, heat & parry state', () => {
     const ev3 = applyDemoRotation(s3, framesToRad(-1.8), 30);
     expect(ev3.filter((e) => e.type === 'rip')).toHaveLength(1);
 
-    // Disarm on purple entry: 7.0 -> 8.2 -> 9.1 -> 6.0 does NOT emit 'rip'
     const s4 = createGameState(bounds);
     s4.grabbing = true;
     beginGrab(s4, 0);
     applyDemoRotation(s4, framesToRad(7.0), 10);
-    applyDemoRotation(s4, framesToRad(1.2), 20); // 8.2
+    applyDemoRotation(s4, framesToRad(1.2), 20);
     expect(s4.sawEmbedded).toBe(true);
-    applyDemoRotation(s4, framesToRad(0.9), 30); // 9.1
+    applyDemoRotation(s4, framesToRad(0.9), 30);
     expect(s4.sawEmbedded).toBe(false);
-    const ev4 = applyDemoRotation(s4, framesToRad(-3.1), 40); // 6.0
+    const ev4 = applyDemoRotation(s4, framesToRad(-3.1), 40);
     expect(ev4.some((e) => e.type === 'rip')).toBe(false);
 
-    // Continuous reverse from purple 10.0 -> 8.0 -> 6.0 does NOT emit 'rip'
     const s5 = createGameState(bounds);
     s5.grabbing = true;
     beginGrab(s5, 0);
     applyDemoRotation(s5, framesToRad(10.0), 10);
-    applyDemoRotation(s5, framesToRad(-2.0), 20); // 8.0
+    applyDemoRotation(s5, framesToRad(-2.0), 20);
     expect(s5.sawEmbedded).toBe(false);
-    const ev5 = applyDemoRotation(s5, framesToRad(-2.0), 30); // 6.0
+    const ev5 = applyDemoRotation(s5, framesToRad(-2.0), 30);
     expect(ev5.some((e) => e.type === 'rip')).toBe(false);
   });
 
   it('6. purple sector (9..11) 3x cooling, 8 -> 9 Overload Burst [0.75, maxHeat), & Patch #3 seam_arc', () => {
-    // Heating in red vs zero gain in 0..6 and 9..11
     const s = createGameState(bounds);
     s.grabbing = true;
     beginGrab(s, 0);
     applyDemoRotation(s, framesToRad(6.0), 10);
     expect(s.heatState.heat).toBe(0);
 
-    applyDemoRotation(s, framesToRad(1.0), 20); // 6 -> 7 (zero red overlap)
+    applyDemoRotation(s, framesToRad(1.0), 20);
     expect(s.heatState.heat).toBe(0);
 
-    const redRad = framesToRad(1.5); // 7.0 -> 8.5
+    const redRad = framesToRad(1.5);
     applyDemoRotation(s, redRad, 30);
     expect(s.heatState.heat).toBeCloseTo(redRad * HEAT_GAIN_PER_RAD, 9);
 
-    applyDemoRotation(s, framesToRad(0.5), 40); // 8.5 -> 9.0
+    applyDemoRotation(s, framesToRad(0.5), 40);
     const heatAt9 = s.heatState.heat;
-    applyDemoRotation(s, framesToRad(1.0), 50); // 9.0 -> 10.0 (zero gain)
+    applyDemoRotation(s, framesToRad(1.0), 50);
     expect(s.heatState.heat).toBeCloseTo(heatAt9, 9);
 
-    // Cooling via tickMotor stepped in 0.04s frames over 0.4s total
     const sCool = createGameState(bounds);
     sCool.grabbing = true;
     sCool.heatState.heat = 0.8;
-    sCool.frameIndex = 2; // 0..6: 0.25 * 0.4 = 0.10
+    sCool.frameIndex = 2;
     for (let i = 1; i <= 10; i++) tickMotor(sCool, 0.04, i * 40, false);
     expect(sCool.heatState.heat).toBeCloseTo(0.7, 9);
 
-    sCool.frameIndex = 7; // 7..8: 0.05 * 0.4 = 0.02
+    sCool.frameIndex = 7;
     for (let i = 1; i <= 10; i++) tickMotor(sCool, 0.04, 400 + i * 40, false);
     expect(sCool.heatState.heat).toBeCloseTo(0.68, 9);
 
-    sCool.frameIndex = 10; // 9..11: 0.75 * 0.4 = 0.30
+    sCool.frameIndex = 10;
     for (let i = 1; i <= 10; i++) tickMotor(sCool, 0.04, 800 + i * 40, false);
     expect(sCool.heatState.heat).toBeCloseTo(0.38, 9);
 
-    // Crossing 8 -> 9 with heat = 0.80 emits 'discharge' and resets heat = 0
     const sBurst = createGameState(bounds);
     sBurst.grabbing = true;
     beginGrab(sBurst, 0);
     applyDemoRotation(sBurst, framesToRad(8.5), 10);
     sBurst.heatState.heat = 0.80;
-    const evBurst = applyDemoRotation(sBurst, framesToRad(0.6), 20); // 8.5 -> 9.1
+    const evBurst = applyDemoRotation(sBurst, framesToRad(0.6), 20);
     expect(evBurst).toHaveLength(1);
     expect(evBurst[0]).toMatchObject({
       type: 'discharge',
@@ -468,16 +443,14 @@ describe('demo 4-sector, motor, heat & parry state', () => {
     });
     expect(sBurst.heatState.heat).toBe(0);
 
-    // Crossing 8 -> 9 with heat = 0.74 emits nothing
     const sLow = createGameState(bounds);
     sLow.grabbing = true;
     beginGrab(sLow, 0);
     applyDemoRotation(sLow, framesToRad(8.8), 10);
-    sLow.heatState.heat = 0.70; // + 0.2*2π/12*0.16 ≈ 0.7168 < 0.75
+    sLow.heatState.heat = 0.70;
     const evLow = applyDemoRotation(sLow, framesToRad(0.3), 20);
     expect(evLow).toEqual([]);
 
-    // Patch #3 seamArcEnabled: crossing 9.0 in either direction at low heat with 120ms cooldown
     const sSeam = createGameState(bounds);
     sSeam.grabbing = true;
     beginGrab(sSeam, 0);
@@ -492,12 +465,10 @@ describe('demo 4-sector, motor, heat & parry state', () => {
       baseDamage: 15,
       isRanged: true,
     });
-    // Within 120ms cooldown -> blocked
     const seamBlocked = applyDemoRotation(sSeam, framesToRad(-0.4), 150, {
       seamArcEnabled: true,
     });
     expect(seamBlocked).toEqual([]);
-    // After 120ms cooldown -> fires
     const seam2 = applyDemoRotation(sSeam, framesToRad(0.4), 250, {
       seamArcEnabled: true,
     });
@@ -513,33 +484,29 @@ describe('demo 4-sector, motor, heat & parry state', () => {
     s.heatState.heat = 0.98;
     s.sawEmbedded = true;
 
-    const burnEvents = applyDemoRotation(s, framesToRad(1.0), 100); // triggers burnout
+    const burnEvents = applyDemoRotation(s, framesToRad(1.0), 100);
     expect(burnEvents.some((e) => e.type === 'burnout')).toBe(true);
     expect(s.heatState.heat).toBe(1.0);
     expect(s.burnoutActive).toBe(true);
     expect(s.sawEmbedded).toBe(false);
     expect(s.heatState.burnoutUntilMs).toBe(100 + BURNOUT_MS);
 
-    // During lockout [100, 1599]: slash/saw/rip/discharge suppressed & heat stays 1.0
     tickMotor(s, 0.05, 500, false);
     expect(s.heatState.heat).toBe(1.0);
     expect(s.burnoutActive).toBe(true);
-    const lockedEvs = applyDemoRotation(s, framesToRad(-1.5), 600); // across 7.0
+    const lockedEvs = applyDemoRotation(s, framesToRad(-1.5), 600);
     expect(lockedEvs).toEqual([]);
-    const lockedSlash = applyDemoRotation(s, framesToRad(2.5), 700); // 6.7 -> 9.2
+    const lockedSlash = applyDemoRotation(s, framesToRad(2.5), 700);
     expect(lockedSlash).toEqual([]);
 
-    // At 100 + 1500 = 1600ms: burnout clears and heat resets to 0
     tickMotor(s, 0.02, 100 + BURNOUT_MS, false);
     expect(s.burnoutActive).toBe(false);
     expect(s.heatState.heat).toBe(0);
 
-    // Red attacks work again
-    applyDemoRotation(s, framesToRad(-2.5), 1700); // back below 7
+    applyDemoRotation(s, framesToRad(-2.5), 1700);
     const afterBurnout = applyDemoRotation(s, framesToRad(0.5), 2000);
     expect(afterBurnout.some((e) => e.type === 'slash')).toBe(true);
 
-    // Patch #6 maxHeat = 1.2: heat = 1.10 does NOT burn out and triggers discharge on 8 -> 9
     const sSuper = createGameState(bounds);
     sSuper.grabbing = true;
     beginGrab(sSuper, 0);
@@ -552,7 +519,6 @@ describe('demo 4-sector, motor, heat & parry state', () => {
     expect(evSuper.some((e) => e.type === 'discharge')).toBe(true);
     expect(sSuper.heatState.heat).toBe(0);
 
-    // Reaching >= 1.2 triggers burnout
     applyDemoRotation(sSuper, framesToRad(-1.8), 30, {
       maxHeat: HEAT_MAX_SUPERCONDUCT,
     });
