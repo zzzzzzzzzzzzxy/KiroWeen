@@ -9,6 +9,7 @@ interface DamageEntry {
   dim: boolean;
   spawnTime: number;
   jitter: number;
+  anchorX: number | null;
 }
 
 export class DamageNumbers {
@@ -24,15 +25,18 @@ export class DamageNumbers {
       dim: false,
       spawnTime: 0,
       jitter: 0,
+      anchorX: null,
     }));
   }
 
-  spawn(crit: boolean, damage: number, now: number): void {
+  spawn(crit: boolean, damage: number, now: number, anchorX?: number): void {
     this.spawnText(
       crit ? `${damage} 暴击!` : `${damage}`,
       crit ? '#ff3b3b' : '#ffffff',
       crit,
       now,
+      false,
+      anchorX,
     );
   }
 
@@ -42,6 +46,7 @@ export class DamageNumbers {
     crit: boolean,
     now: number,
     dim = false,
+    anchorX?: number,
   ): void {
     const entry = this.pool[this.nextIndex];
     entry.active = true;
@@ -51,12 +56,18 @@ export class DamageNumbers {
     entry.dim = dim;
     entry.spawnTime = now;
     entry.jitter = (Math.random() * 2 - 1) * 14;
+    entry.anchorX = anchorX ?? null;
     this.nextIndex = (this.nextIndex + 1) % DAMAGE_POOL;
   }
 
-  draw(ctx: CanvasRenderingContext2D, layout: Layout, now: number): void {
+  draw(
+    ctx: CanvasRenderingContext2D,
+    layout: Layout,
+    now: number,
+    enemyX?: number,
+  ): void {
     const { W, bfH, groundY, stump } = layout;
-    const baseX = stump.x + 0.03 * W;
+    const defaultBaseX = enemyX ?? stump.x + 0.03 * W;
     const baseY = groundY - 0.35 * bfH;
 
     ctx.textAlign = 'center';
@@ -84,7 +95,7 @@ export class DamageNumbers {
       const halfW = ctx.measureText(entry.text).width / 2;
       const minX = halfW + 4;
       const maxX = W - halfW - 4;
-      const rawX = baseX + entry.jitter;
+      const rawX = (entry.anchorX ?? defaultBaseX) + entry.jitter;
       const x = minX <= maxX ? Math.max(minX, Math.min(maxX, rawX)) : W / 2;
 
       ctx.globalAlpha = alpha;

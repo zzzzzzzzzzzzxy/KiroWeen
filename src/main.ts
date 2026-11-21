@@ -1,5 +1,13 @@
 import { AudioEngine } from './audio/audio-engine';
 import { loadSong } from './audio/song';
+import {
+  applyPlayerActions,
+  createBattle,
+  resizeBattle,
+  tickBattle,
+  type BattleFeedback,
+  type EnemyState,
+} from './combat/enemy';
 import { SHAKE_PX, START_LEAD_MS } from './config';
 import {
   applyDemoRotation,
@@ -7,6 +15,7 @@ import {
   createGameState,
   endGrab,
   hitsPerSecond,
+  reduceHeat,
   setBounds,
   tickMotor,
   type ActionEvent,
@@ -88,7 +97,7 @@ interface NjDebugSnapshot {
     x: number;
     dodgeCritReady: boolean;
   };
-  enemy: null;
+  enemy: EnemyState | null;
   draftChoices: null;
   equippedPatches: string[];
   sfxCounts: {
@@ -162,6 +171,10 @@ const ctx = ctxEl;
 
 let layout: Layout = computeLayout(window.innerWidth, window.innerHeight);
 const state = createGameState(layout);
+const battle = createBattle({
+  attackRangePx: layout.attackRangePx,
+  enemySpawnX: layout.enemySpawnX,
+});
 const audio = new AudioEngine();
 const damageNumbers = new DamageNumbers();
 
@@ -224,54 +237,143 @@ void loadSong(isDebug).then((loaded) => {
 const latency = isDebug ? new LatencyMeter() : null;
 const hud = isDebug ? new DebugHud() : null;
 
+function handleBattleFeedback(
+  feedbacks: readonly BattleFeedback[],
+  nowMs: number,
+): void {
+  for (let i = 0; i < feedbacks.length; i++) {
+    const fb = feedbacks[i];
+    switch (fb.type) {
+      case 'hit': {
+        if (fb.actionType === 'slash') {
+          const label = `${fb.hpDamage} 顺劈`;
+          damageNumbers.spawnText(label, '#ffffff', false, nowMs);
+          pushRecentText(label);
+          audio.playHit(false);
+          stumpFlashUntilMs = Math.max(stumpFlashUntilMs, nowMs + 60);
+        } else if (fb.actionType === 'saw') {
+          const label = `${fb.hpDamage}`;
+          damageNumbers.spawnText(label, '#ffd166', false, nowMs);
+          pushRecentText(label);
+          audio.playHit(false);
+          stumpFlashUntilMs = Math.max(stumpFlashUntilMs, nowMs + 50);
+        } else if (fb.actionType === 'rip') {
+          const label = `${fb.hpDamage} CRIT 拔刀!`;
+          damageNumbers.spawnText(label, '#ff3b3b', true, nowMs);
+          pushRecentText('CRIT');
+          audio.playHit(true);
+          stumpFlashUntilMs = Math.max(stumpFlashUntilMs, nowMs + 100);
+          shakeUntilMs = Math.max(shakeUntilMs, nowMs + 80);
+        } else if (fb.actionType === 'overload') {
+          const label = `${fb.hpDamage} LIGHTNING 过载紫电!`;
+          damageNumbers.spawnText(label, '#c084fc', true, nowMs);
+          pushRecentText('LIGHTNING');
+          audio.playHit(true);
+          stumpFlashUntilMs = Math.max(stumpFlashUntilMs, nowMs + 120);
+          shakeUntilMs = Math.max(shakeUntilMs, nowMs + 100);
+        } else if (fb.actionType === 'seam_arc') {
+          const label = `${fb.hpDamage} LIGHTNING`;
+          damageNumbers.spawnText(label, '#c084fc', false, nowMs);
+          pushRecentText('LIGHTNING');
+          audio.playHit(false);
+        }
+        break;
+      }
+      case 'whiff': {
+        actionCounts.whiff += 1;
+        damageNumbers.spawnText('MISS', '#9ca3af', false, nowMs, true);
+        pushRecentText('MISS');
+        break;
+      }
+      case 'deflect': {
+        actionCounts.deflect += 1;
+        const label = `${fb.damage} 弹刀`;
+        damageNumbers.spawnText(label, '#94a3b8', false, nowMs);
+        pushRecentText('DEFLECT');
+        audio.playHit(false);
+        break;
+      }
+      case 'shatter': {
+        actionCounts.shatter += 1;
+        const label = `${fb.hpDamage} SHATTER 破盾!`;
+        damageNumbers.spawnText(label, '#38bdf8', true, nowMs);
+        pushRecentText('SHATTER');
+        audio.playHit(true);
+        stumpFlashUntilMs = Math.max(stumpFlashUntilMs, nowMs + 100);
+        shakeUntilMs = Math.max(shakeUntilMs, nowMs + 90);
+        break;
+      }
+      case 'perfect_parry': {
+        actionCounts.parry += 1;
+        reduceHeat(state, -fb.heatDelta);
+        damageNumbers.spawnText('PARRY!', '#79c0ff', true, nowMs);
+        pushRecentText('PARRY');
+        shakeUntilMs = Math.max(shakeUntilMs, nowMs + 60);
+        break;
+      }
+      case 'zombie_hit': {
+        damageNumbers.spawnText(
+          `-${fb.damage}`,
+          '#ef4444',
+          true,
+          nowMs,
+          false,
+          state.x,
+        );
+        pushRecentText(`-${fb.damage}`);
+        shakeUntilMs = Math.max(shakeUntilMs, nowMs + 100);
+        break;
+      }
+      case 'heal_interrupted': {
+        damageNumbers.spawnText('打断!', '#fbbf24', true, nowMs);
+        pushRecentText('INTERRUPTED');
+        break;
+      }
+      case 'wave_cleared': {
+        break;
+      }
+      case 'victory': {
+        runPhase = 'victory';
+        endGrab(state);
+        grabSource = 'none';
+        audio.release();
+        audio.duck(false);
+        break;
+      }
+      case 'defeat': {
+        runPhase = 'defeat';
+        endGrab(state);
+        grabSource = 'none';
+        audio.release();
+        audio.duck(false);
+        break;
+      }
+    }
+  }
+}
+
 function handleActions(events: ActionEvent[], nowMs: number): void {
   for (let i = 0; i < events.length; i++) {
     const ev = events[i];
     switch (ev.type) {
       case 'slash': {
         actionCounts.slash += 1;
-        const label = `${ev.baseDamage} 顺劈`;
-        damageNumbers.spawnText(label, '#ffffff', false, nowMs);
-        pushRecentText(label);
-        audio.playHit(false);
-        stumpFlashUntilMs = Math.max(stumpFlashUntilMs, nowMs + 60);
         break;
       }
       case 'saw': {
         actionCounts.saw += 1;
-        const label = `${ev.baseDamage}`;
-        damageNumbers.spawnText(label, '#ffd166', false, nowMs);
-        pushRecentText(label);
-        audio.playHit(false);
-        stumpFlashUntilMs = Math.max(stumpFlashUntilMs, nowMs + 50);
         break;
       }
       case 'rip': {
         actionCounts.rip += 1;
-        const label = `${ev.baseDamage} CRIT 拔刀!`;
-        damageNumbers.spawnText(label, '#ff3b3b', true, nowMs);
-        pushRecentText('CRIT');
-        audio.playHit(true);
-        stumpFlashUntilMs = Math.max(stumpFlashUntilMs, nowMs + 100);
-        shakeUntilMs = Math.max(shakeUntilMs, nowMs + 80);
         break;
       }
       case 'overload': {
         actionCounts.overload += 1;
-        const label = `${ev.baseDamage} LIGHTNING 过载紫电!`;
-        damageNumbers.spawnText(label, '#c084fc', true, nowMs);
-        pushRecentText('LIGHTNING');
-        audio.playHit(true);
-        stumpFlashUntilMs = Math.max(stumpFlashUntilMs, nowMs + 120);
-        shakeUntilMs = Math.max(shakeUntilMs, nowMs + 100);
         break;
       }
       case 'seam_arc': {
         actionCounts.seamArc += 1;
-        const label = `${ev.baseDamage} LIGHTNING`;
-        damageNumbers.spawnText(label, '#c084fc', false, nowMs);
-        pushRecentText('LIGHTNING');
-        audio.playHit(false);
         break;
       }
       case 'burnout': {
@@ -282,6 +384,15 @@ function handleActions(events: ActionEvent[], nowMs: number): void {
         break;
       }
     }
+  }
+  const feedbacks = applyPlayerActions(
+    battle,
+    events,
+    { x: state.x, isParrying: state.isParrying },
+    nowMs,
+  );
+  if (feedbacks.length > 0) {
+    handleBattleFeedback(feedbacks, nowMs);
   }
 }
 
@@ -330,14 +441,17 @@ if (isDebug && latency) {
         actionCounts: { ...actionCounts },
         recentTexts: [...recentTexts],
 
-        wave: 1,
+        wave: battle.wave,
         zombie: {
-          hp: 100,
-          maxHp: 100,
+          hp: battle.zombie.hp,
+          maxHp: battle.zombie.maxHp,
           x: state.x,
           dodgeCritReady: false,
         },
-        enemy: null,
+        enemy: {
+          ...battle.enemy,
+          aoeZone: battle.enemy.aoeZone ? { ...battle.enemy.aoeZone } : null,
+        },
         draftChoices: null,
         equippedPatches: [],
         sfxCounts: {
@@ -366,7 +480,7 @@ if (isDebug && latency) {
           w: layout.W,
           h: layout.H,
           bfH: layout.bfH,
-          attackRangePx: Math.round(0.36 * layout.Hz),
+          attackRangePx: Math.round(layout.attackRangePx),
         },
         disc: {
           cx: layout.disc.cx,
@@ -396,8 +510,19 @@ function resize(): void {
   canvas.height = Math.round(h * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
+  const prevLayout = layout;
   layout = computeLayout(w, h);
   setBounds(state, layout);
+  resizeBattle(
+    battle,
+    { xMin: prevLayout.xMin, enemySpawnX: prevLayout.enemySpawnX },
+    {
+      xMin: layout.xMin,
+      enemySpawnX: layout.enemySpawnX,
+      attackRangePx: layout.attackRangePx,
+    },
+    state.x,
+  );
 }
 
 window.addEventListener('resize', resize);
@@ -409,6 +534,7 @@ attachTurntableInput(canvas, () => layout, {
     return y >= layout.bfH && !inRect(x, y, getMuteButtonRect(layout));
   },
   onGrab(e: PointerEvent | WheelEvent): void {
+    if (runPhase !== 'playing') return;
     const isWheel = 'deltaY' in e;
     grabSource = isWheel ? 'wheel' : 'pointer';
     state.grabbing = true;
@@ -420,11 +546,13 @@ attachTurntableInput(canvas, () => layout, {
     ensureMusicPlaying();
   },
   onSample(dTheta: number, time: number): void {
+    if (runPhase !== 'playing') return;
     const sampleTs = time > 0 ? time : performance.now();
     const events = applyDemoRotation(state, dTheta, sampleTs);
     handleActions(events, performance.now());
   },
   onSampleBatchEnd(time: number): void {
+    if (runPhase !== 'playing') return;
     if (state.grabbing) {
       audio.setTarget(state.T);
     }
@@ -484,6 +612,17 @@ function frame(now: number): void {
     if (motorEvents.length > 0) {
       handleActions(motorEvents, now);
     }
+    if (runPhase === 'playing') {
+      const battleFeedbacks = tickBattle(
+        battle,
+        dt * 1000,
+        { x: state.x, isParrying: state.isParrying },
+        now,
+      );
+      if (battleFeedbacks.length > 0) {
+        handleBattleFeedback(battleFeedbacks, now);
+      }
+    }
   }
 
   const shake =
@@ -507,6 +646,14 @@ function frame(now: number): void {
     shake,
     stumpFlashing: now < stumpFlashUntilMs,
     songLoading,
+    battle: {
+      wave: battle.wave,
+      zombieHp: battle.zombie.hp,
+      zombieMaxHp: battle.zombie.maxHp,
+      enemy: battle.enemy,
+      enemyFlashing: now < stumpFlashUntilMs,
+      outcome: battle.outcome,
+    },
   };
 
   if (latency && hud) {

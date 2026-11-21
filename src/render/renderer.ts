@@ -1,3 +1,4 @@
+import type { BattleOutcome, EnemyState } from '../combat/enemy';
 import type { GameState } from '../core/game-state';
 import { getSectorSpec, sectorIdOfFrame, type SectorId } from '../record/sector';
 import type { DamageNumbers } from './damage-numbers';
@@ -12,11 +13,21 @@ export interface Rect {
   h: number;
 }
 
+export interface BattleRenderView {
+  wave: 1 | 2 | 3;
+  zombieHp: number;
+  zombieMaxHp: number;
+  enemy: EnemyState;
+  enemyFlashing: boolean;
+  outcome: BattleOutcome;
+}
+
 export interface Stage1RenderState {
   turntableView: TurntableViewState;
   shake: { x: number; y: number };
   stumpFlashing: boolean;
   songLoading: boolean;
+  battle?: BattleRenderView;
 }
 
 export function fs(k: number, layout: Layout): number {
@@ -80,6 +91,7 @@ export function drawBattlefield(
   state: { frameIndex: number; x: number },
   stumpFlashing = false,
   zombieFlags?: { isParrying: boolean; burnoutActive: boolean; nowMs: number },
+  battle?: BattleRenderView,
 ): void {
   const { W, bfH, groundY, Hz, stump } = layout;
 
@@ -89,10 +101,90 @@ export function drawBattlefield(
   ctx.fillStyle = '#3a3a3a';
   ctx.fillRect(0, groundY, W, bfH - groundY);
 
-  ctx.fillStyle = stumpFlashing ? '#ffffff' : '#6b6b6b';
-  ctx.fillRect(stump.x, stump.y, stump.w, stump.h);
+  const enemy = battle?.enemy;
+  if (enemy?.aoeZone) {
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.45)';
+    ctx.fillRect(
+      enemy.aoeZone.centerX - enemy.aoeZone.halfWidth,
+      groundY - 6,
+      enemy.aoeZone.halfWidth * 2,
+      12,
+    );
+  }
+
+  const enemyCenterX = enemy ? enemy.x : stump.x + stump.w / 2;
+  const enemyRectX = enemyCenterX - stump.w / 2;
+  const enemyRectY = groundY - stump.h;
+  const flashing = battle ? battle.enemyFlashing : stumpFlashing;
+  ctx.fillStyle = flashing
+    ? '#ffffff'
+    : enemy?.phase === 'stunned'
+      ? '#60a5fa'
+      : '#6b6b6b';
+  ctx.fillRect(enemyRectX, enemyRectY, stump.w, stump.h);
+
+  if (enemy) {
+    if (
+      (enemy.phase === 'windup_melee' || enemy.phase === 'windup_aoe') &&
+      enemy.phaseDurationMs > 0
+    ) {
+      const barW = Math.max(48, 0.4 * Hz);
+      const barH = 8;
+      const barX = Math.max(4, Math.min(W - barW - 4, enemyCenterX - barW / 2));
+      const barY = Math.max(44, enemyRectY - 14);
+      const ratio = Math.max(
+        0,
+        Math.min(1, enemy.phaseElapsedMs / enemy.phaseDurationMs),
+      );
+      ctx.fillStyle = '#1f1f1f';
+      ctx.fillRect(barX, barY, barW, barH);
+      ctx.fillStyle = enemy.phase === 'windup_aoe' ? '#ef4444' : '#facc15';
+      ctx.fillRect(barX, barY, barW * ratio, barH);
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(barX, barY, barW, barH);
+    }
+
+    const hpLabel =
+      enemy.maxShield > 0 || enemy.shield > 0
+        ? `HP ${Math.ceil(enemy.hp)}/${enemy.maxHp} 盾 ${Math.ceil(enemy.shield)}/${enemy.maxShield}`
+        : `HP ${Math.ceil(enemy.hp)}/${enemy.maxHp}`;
+    const phaseLabel = `${enemy.name} [${enemy.phase}]`;
+
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    const labelX = Math.max(60, Math.min(W - 60, enemyCenterX));
+    const baseLabelY =
+      enemy.phase === 'windup_melee' || enemy.phase === 'windup_aoe'
+        ? Math.max(40, enemyRectY - 20)
+        : Math.max(40, enemyRectY - 6);
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillStyle = '#fca5a5';
+    ctx.fillText(hpLabel, labelX, baseLabelY);
+    ctx.font = '11px sans-serif';
+    ctx.fillStyle = '#d4d4d8';
+    ctx.fillText(phaseLabel, labelX, Math.max(24, baseLabelY - 14));
+    ctx.restore();
+  }
 
   drawZombie(ctx, state.frameIndex, state.x, groundY, Hz, zombieFlags);
+
+  if (battle) {
+    ctx.save();
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillStyle = '#86efac';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    const zLabelX = Math.max(48, Math.min(W - 48, state.x));
+    const zLabelY = Math.max(54, groundY - Hz * 1.05);
+    ctx.fillText(
+      `HP ${Math.ceil(battle.zombieHp)}/${battle.zombieMaxHp}`,
+      zLabelX,
+      zLabelY,
+    );
+    ctx.restore();
+  }
 }
 
 export function draw(
@@ -104,7 +196,8 @@ export function draw(
   now: number,
   renderState: Stage1RenderState,
 ): void {
-  const { shake, stumpFlashing, turntableView, songLoading } = renderState;
+  const { shake, stumpFlashing, turntableView, songLoading, battle } =
+    renderState;
 
   ctx.save();
   ctx.beginPath();
@@ -113,12 +206,19 @@ export function draw(
   if (shake.x !== 0 || shake.y !== 0) {
     ctx.translate(shake.x, shake.y);
   }
-  drawBattlefield(ctx, layout, state, stumpFlashing, {
-    isParrying: turntableView.isParrying,
-    burnoutActive: turntableView.burnoutActive,
-    nowMs: now,
-  });
-  damageNumbers.draw(ctx, layout, now);
+  drawBattlefield(
+    ctx,
+    layout,
+    state,
+    stumpFlashing,
+    {
+      isParrying: turntableView.isParrying,
+      burnoutActive: turntableView.burnoutActive,
+      nowMs: now,
+    },
+    battle,
+  );
+  damageNumbers.draw(ctx, layout, now, battle?.enemy.x);
   ctx.restore();
 
   drawTurntable(ctx, layout, state.theta, turntableView);
@@ -198,4 +298,22 @@ export function draw(
   ctx.textBaseline = 'bottom';
   fitFont(ctx, hint, Math.min(13, fs(0.032, layout)), layout.W - 24, false);
   ctx.fillText(hint, 12, layout.bfH - 10);
+
+  if (battle && (battle.outcome === 'victory' || battle.outcome === 'defeat')) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+    const bannerH = 56;
+    const bannerY = Math.round(layout.H / 2 - bannerH / 2);
+    ctx.fillRect(0, bannerY, layout.W, bannerH);
+    ctx.fillStyle = battle.outcome === 'victory' ? '#4ade80' : '#f87171';
+    ctx.font = 'bold 28px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(
+      battle.outcome === 'victory' ? '胜利' : '战败',
+      layout.W / 2,
+      layout.H / 2,
+    );
+    ctx.restore();
+  }
 }

@@ -1,3 +1,4 @@
+import { ATTACK_RANGE_HZ_RATIO } from '../combat/combat-config';
 import {
   BATTLEFIELD_RATIO,
   DISC_RADIUS_RATIO,
@@ -12,6 +13,8 @@ export interface Layout {
   ttH: number;
   groundY: number;
   Hz: number;
+  attackRangePx: number;
+  enemySpawnX: number;
   stump: {
     x: number;
     y: number;
@@ -38,6 +41,7 @@ export function computeLayout(W: number, H: number): Layout {
   const ttH = H - bfH;
   const groundY = 0.85 * bfH;
   const Hz = 0.55 * bfH;
+  const attackRangePx = ATTACK_RANGE_HZ_RATIO * Hz;
 
   const stumpW = 0.06 * W;
   const stumpH = 0.35 * bfH;
@@ -64,6 +68,8 @@ export function computeLayout(W: number, H: number): Layout {
     ttH,
     groundY,
     Hz,
+    attackRangePx,
+    enemySpawnX: stumpX,
     stump: {
       x: stumpX,
       y: stumpY,

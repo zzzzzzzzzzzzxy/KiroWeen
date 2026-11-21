@@ -8,12 +8,18 @@ describe('computeLayout', () => {
     expect(layout.ttH).toBe(302);
     expect(layout.disc.R).toBeCloseTo(0.46 * 302);
     expect(layout.disc.cy).toBe(418 + 151);
+    expect(layout.attackRangePx).toBeCloseTo(0.36 * layout.Hz);
+    expect(layout.enemySpawnX).toBe(layout.stump.x);
+    expect(layout.enemySpawnX - layout.xMax).toBeCloseTo(0.35 * layout.Hz);
   });
 
   it('computes mobile 390x844 layout', () => {
     const layout = computeLayout(390, 844);
     expect(layout.disc.R).toBeCloseTo(0.46 * Math.min(390, 354));
     expect(layout.xMin).toBeLessThanOrEqual(layout.xMax);
+    expect(layout.attackRangePx).toBeCloseTo(0.36 * layout.Hz);
+    expect(layout.enemySpawnX).toBe(layout.stump.x);
+    expect(layout.enemySpawnX - layout.xMax).toBeCloseTo(0.35 * layout.Hz);
   });
 
   it('clamps xMin to xMax on very narrow 100x800 viewport', () => {

@@ -14,6 +14,7 @@ import {
   createGameState,
   endGrab,
   hitsPerSecond,
+  reduceHeat,
   tickMotor,
   type HitEvent,
 } from './game-state';
@@ -528,5 +529,19 @@ describe('demo 4-sector, motor, heat & parry state', () => {
     });
     expect(evSuperBurn.some((e) => e.type === 'burnout')).toBe(true);
     expect(sSuper.heatState.heat).toBe(HEAT_MAX_SUPERCONDUCT);
+  });
+
+  it('8. reduceHeat lowers heat with floor 0 and ignores burnout lockout', () => {
+    const s = createGameState(bounds);
+    s.heatState.heat = 0.5;
+    reduceHeat(s, 0.3);
+    expect(s.heatState.heat).toBeCloseTo(0.2, 9);
+    reduceHeat(s, 0.3);
+    expect(s.heatState.heat).toBe(0);
+
+    s.heatState.heat = 1.0;
+    s.burnoutActive = true;
+    reduceHeat(s, 0.3);
+    expect(s.heatState.heat).toBe(1.0);
   });
 });

@@ -580,3 +580,8 @@ export function tickMotor(
   s.isParrying = computeIsParrying(s, nowMs);
   return [];
 }
+
+export function reduceHeat(s: GameState, delta: number): void {
+  if (delta <= 0 || s.burnoutActive) return;
+  s.heatState.heat = Math.max(0, s.heatState.heat - delta);
+}
