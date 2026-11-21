@@ -31,3 +31,13 @@
 - 问题：逆向拔刀破盾时“一击直接击碎全部残余 100 点护盾并使重盾卫僵直 800ms”，没写这一刀的 30 点基础伤害是否同时扣 HP。紫电写了“生命/护盾混合伤害”，逆向拔刀没写。
 - 推荐答案：护盾清零的同时，这一刀按 `30 × vulnMult` 扣 HP（倍率取破盾前的值，即进入僵直前）。理由：拔刀是唯一破盾手段，破盾那一下也掉血更符合“暴击”的反馈。
 - 状态：已由用户裁定（2026-11-21）：采纳推荐答案。破盾那一刀的 30 点同时扣 HP，按破盾前的倍率（`30 × vulnMult`）算。见 `docs/necro-jockey-demo/m2-plan.md` G-16。
+
+## M2-Q2（任务 M2-T2，Wave 2 圣银重盾卫）
+- 位置：`docs/necro-jockey-demo/m2-plan.md` G-6 / §4 第 7 条 vs G-16 / `ops#13` 验收条件第 4 条
+- 问题：当圣银重盾卫白盾大于 0 且**已经处于 `stunned` 状态**（例如先完美弹反使其进入 1500ms `stunned`、`vulnMult = 1.5`，或先紫电使其进入 1000ms `stunned`、`vulnMult = 1.0`）时，再用逆向拔刀触发 `shatter` 破盾：
+  1. `m2-plan.md` G-6 规定“已在 `stunned` 时再来眩晕类效果不叠加、不刷新”，且 §4 第 7 条将作为 T5 形式化验证性质：“`stunned` 不叠加、不刷新（G-6）；`vulnMult` 只在弹反眩晕为 1.5、`vulnerable` 为 1.25，其余为 1.0（G-5）”。按此规则，已在 `stunned` 时 `shatter` 破盾并按破盾前 `vulnMult` 扣 HP 后，不应重置或覆盖正在进行的 `stunned`（保持原有剩余时长与 `vulnMult = 1.5`）。
+  2. 但 `m2-plan.md` G-16（“倍率取破盾前的值（进入 800ms 僵直前）”）与 `ops#13` 第 4 条（“这一刀同时按 `30 × vulnMult` 扣 HP（倍率取破盾前的值，G-16），然后进入 `stunned` 800ms，`vulnMult = 1.0`”）字面写成破盾后进入 800ms `stunned` 并把 `vulnMult` 设为 `1.0`；而 `shield > 0` 时 `vulnMult` 唯一可能不为 `1.0` 的情况正是刚刚弹反触发了 `stunned`。
+- 可选方案（不要自己选）：
+  - **A（遵守 G-6 与 §4 第 7 条“不叠加、不刷新”）**：逆向拔刀破盾始终清零白盾并按破盾前 `vulnMult` 扣 `30 × vulnMult` HP；仅当 `enemy.phase !== 'stunned'` 时才进入 `800ms` `stunned`（`vulnMult = 1.0`）；若已在 `stunned`（弹反 1500ms 或紫电 1000ms），则不覆盖、不刷新原有 `stunned` 时长与 `vulnMult`。
+  - **B（按 `ops#13` 第 4 条字面覆盖）**：逆向拔刀破盾无论当前是否已在 `stunned`，均按破盾前 `vulnMult` 扣 HP 后强制重置为 `800ms` `stunned`、`vulnMult = 1.0`（需同步在 G-6 / §4 第 7 条与 T5 性质中豁免 `shatter` 覆盖弹反/紫电眩晕）。
+- 状态：已由用户裁定（2026-11-21）：选 A（不叠加、不刷新）。`shatter` 时清零白盾，按破盾前 `vulnMult` 扣 `30 × vulnMult` HP；若当时未在 `stunned` 中，进入 `stunned` 800ms、`vulnMult = 1.0`；若已在 `stunned` 中，保留原有剩余时长与 `vulnMult`，不叠加、不刷新（G-6 / §4 第 7 条）。见 `docs/necro-jockey-demo/m2-plan.md` G-17。

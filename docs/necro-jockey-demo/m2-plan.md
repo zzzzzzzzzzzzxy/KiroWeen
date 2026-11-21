@@ -48,6 +48,7 @@
 | G-14 | 并行 ticket 推同一分支 | 每个 ticket 在自己的 worktree 从 `exec/necro-jockey-day3` 切本地分支；推之前 `git fetch` + `git rebase origin/exec/necro-jockey-day3`，再推到 `exec/necro-jockey-day3`；只 rebase 自己未推的提交，不 force push。push 被拒就再 fetch + rebase 一次，不用停下来问；rebase 出现冲突才停下问用户。 |
 | G-15 | `enemy.test.ts` 由谁写 | 每个实现 ticket 写自己那一波：T1 建文件并写 R-S2.1 与 Wave 1，T2 补 Wave 2，T3 补 Wave 3。T4 只做渲染与 HUD。评审方按 Spec 轴对照 R-S2.x 与 G-x 逐条核对测试。 |
 | G-16 | 逆向拔刀破盾那一刀是否扣 HP（`open-questions.md` M2-Q1） | 扣。白盾清零的同时，这一刀按 `30 × vulnMult` 扣 HP，倍率取破盾前的值（进入 800ms 僵直前）。 |
+| G-17 | 已处于 `stunned` 时逆向拔刀破盾是否覆盖原有眩晕（`open-questions.md` M2-Q2，2026-11-21） | 选 A（不叠加、不刷新）。`shatter` 时清零白盾，按破盾前 `vulnMult` 扣 `30 × vulnMult` HP；若当时未在 `stunned` 中，进入 `stunned` 800ms、`vulnMult = 1.0`；若已在 `stunned` 中，保留原有剩余时长与 `vulnMult`（G-6 / §4 第 7 条）。 |
 
 ## 3. 测试切面
 
@@ -89,7 +90,7 @@
 | 编号 | 落在哪张 ticket |
 | :--- | :--- |
 | R-S2.1、R-S2.2、G-2（Wave 1 部分）、G-3、G-5（弹反部分）、G-11、G-12、G-13 | T1 |
-| R-S2.3、G-1、G-6（`channel_heal` 部分）、G-7、G-8、G-16 | T2 |
+| R-S2.3、G-1、G-6（`channel_heal` 部分）、G-7、G-8、G-16、G-17 | T2 |
 | R-S2.4、G-6（`windup_aoe` / `vulnerable` 部分）、G-9、G-10 | T3 |
 | R-S4.2 中属于 Stage 2 的渲染项（黄条、白盾条、绿光吟唱、红圈预警、血条、波次指示），1280×720 与 390×844 无裁切 | T4 |
 | 第 4 节状态约束 | T5 |

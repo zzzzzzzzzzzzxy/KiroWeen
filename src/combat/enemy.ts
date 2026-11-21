@@ -1,5 +1,6 @@
 import type { ActionEvent } from '../core/game-state';
 import {
+  DEFLECT_DAMAGE,
   ENEMY_MOVE_SPEED_PX_S,
   ENGAGE_DIST_RATIO,
   MIN_SEPARATION_RATIO,
@@ -12,6 +13,16 @@ import {
   PENITENT_MELEE_DAMAGE,
   PENITENT_SHIELD,
   PENITENT_WINDUP_MS,
+  SHATTER_STUN_MS,
+  SHIELD_KNIGHT_ATTACK_INTERVAL_MS,
+  SHIELD_KNIGHT_HEAL_DURATION_MS,
+  SHIELD_KNIGHT_HEAL_INTERVAL_MS,
+  SHIELD_KNIGHT_HEAL_INTERRUPT_DMG,
+  SHIELD_KNIGHT_HEAL_PER_S,
+  SHIELD_KNIGHT_MAX_HP,
+  SHIELD_KNIGHT_MELEE_DAMAGE,
+  SHIELD_KNIGHT_SHIELD,
+  SHIELD_KNIGHT_WINDUP_MS,
   ZOMBIE_MAX_HP,
 } from './combat-config';
 
@@ -78,6 +89,8 @@ export interface BattleState {
   enemy: EnemyState;
   outcome: BattleOutcome;
   arena: ResolvedBattleArena;
+  meleeCooldownMs: number;
+  healCooldownMs: number | null;
 }
 
 export type BattleFeedback =
@@ -127,6 +140,44 @@ export type BattleFeedback =
       type: 'defeat';
     };
 
+interface EnemySpec {
+  id: EnemyId;
+  name: string;
+  maxHp: number;
+  maxShield: number;
+  meleeDamage: number;
+  windupMs: number;
+  attackIntervalMs: number;
+}
+
+const ENEMY_SPECS: Record<'penitent' | 'shield_knight', EnemySpec> = {
+  penitent: {
+    id: 'penitent',
+    name: '教廷苦修者',
+    maxHp: PENITENT_MAX_HP,
+    maxShield: PENITENT_SHIELD,
+    meleeDamage: PENITENT_MELEE_DAMAGE,
+    windupMs: PENITENT_WINDUP_MS,
+    attackIntervalMs: PENITENT_ATTACK_INTERVAL_MS,
+  },
+  shield_knight: {
+    id: 'shield_knight',
+    name: '圣银重盾卫',
+    maxHp: SHIELD_KNIGHT_MAX_HP,
+    maxShield: SHIELD_KNIGHT_SHIELD,
+    meleeDamage: SHIELD_KNIGHT_MELEE_DAMAGE,
+    windupMs: SHIELD_KNIGHT_WINDUP_MS,
+    attackIntervalMs: SHIELD_KNIGHT_ATTACK_INTERVAL_MS,
+  },
+};
+
+function getEnemySpec(id: EnemyId): EnemySpec {
+  if (id === 'shield_knight') {
+    return ENEMY_SPECS.shield_knight;
+  }
+  return ENEMY_SPECS.penitent;
+}
+
 function resolveArena(arena: BattleArena): ResolvedBattleArena {
   const attackRangePx = Math.max(1, arena.attackRangePx);
   const engageDistPx = Math.min(
@@ -146,14 +197,18 @@ function resolveArena(arena: BattleArena): ResolvedBattleArena {
   };
 }
 
-function createPenitent(arena: ResolvedBattleArena): EnemyState {
+function createEnemy(
+  id: 'penitent' | 'shield_knight',
+  arena: ResolvedBattleArena,
+): EnemyState {
+  const spec = ENEMY_SPECS[id];
   return {
-    id: 'penitent',
-    name: '教廷苦修者',
-    hp: PENITENT_MAX_HP,
-    maxHp: PENITENT_MAX_HP,
-    shield: PENITENT_SHIELD,
-    maxShield: PENITENT_SHIELD,
+    id: spec.id,
+    name: spec.name,
+    hp: spec.maxHp,
+    maxHp: spec.maxHp,
+    shield: spec.maxShield,
+    maxShield: spec.maxShield,
     x: arena.enemySpawnX,
     attackRangePx: arena.attackRangePx,
     phase: 'approaching',
@@ -173,6 +228,103 @@ function enforcePushback(battle: BattleState, zombieX: number): void {
   }
 }
 
+function advanceHealCooldown(battle: BattleState, stepMs: number): void {
+  if (battle.healCooldownMs !== null && battle.enemy.phase !== 'channel_heal') {
+    battle.healCooldownMs = Math.max(0, battle.healCooldownMs - stepMs);
+  }
+}
+
+function startWindupMelee(battle: BattleState): void {
+  const spec = getEnemySpec(battle.enemy.id);
+  battle.enemy.phase = 'windup_melee';
+  battle.enemy.phaseElapsedMs = 0;
+  battle.enemy.phaseDurationMs = spec.windupMs;
+  battle.meleeCooldownMs = spec.attackIntervalMs;
+}
+
+function startChannelHeal(battle: BattleState): void {
+  battle.enemy.phase = 'channel_heal';
+  battle.enemy.phaseElapsedMs = 0;
+  battle.enemy.phaseDurationMs = SHIELD_KNIGHT_HEAL_DURATION_MS;
+  battle.enemy.healInterruptAccDmg = 0;
+}
+
+function enterStunned(
+  battle: BattleState,
+  durationMs: number,
+  vulnMult: number,
+): void {
+  const spec = getEnemySpec(battle.enemy.id);
+  battle.enemy.phase = 'stunned';
+  battle.enemy.phaseElapsedMs = 0;
+  battle.enemy.phaseDurationMs = durationMs;
+  battle.enemy.vulnMult = vulnMult;
+  battle.meleeCooldownMs = spec.attackIntervalMs;
+}
+
+function enterApproaching(battle: BattleState): void {
+  battle.enemy.phase = 'approaching';
+  battle.enemy.phaseElapsedMs = 0;
+  battle.enemy.phaseDurationMs = 0;
+}
+
+function enterIdleReady(battle: BattleState): void {
+  const spec = getEnemySpec(battle.enemy.id);
+  battle.enemy.vulnMult = 1.0;
+  if (battle.meleeCooldownMs <= 0) {
+    startWindupMelee(battle);
+    return;
+  }
+  if (battle.healCooldownMs !== null && battle.healCooldownMs <= 0) {
+    startChannelHeal(battle);
+    return;
+  }
+  battle.enemy.phase = 'idle_ready';
+  battle.enemy.phaseDurationMs = spec.attackIntervalMs;
+  battle.enemy.phaseElapsedMs = Math.max(
+    0,
+    spec.attackIntervalMs - battle.meleeCooldownMs,
+  );
+}
+
+function enterIdleReadyOrApproach(battle: BattleState, zombieX: number): void {
+  if (battle.enemy.x - zombieX <= battle.arena.engageDistPx) {
+    enterIdleReady(battle);
+  } else {
+    enterApproaching(battle);
+  }
+}
+
+function handleEnemyDefeated(
+  battle: BattleState,
+  feedbacks: BattleFeedback[],
+): void {
+  feedbacks.push({ type: 'wave_cleared', wave: battle.wave });
+  if (battle.wave === 1) {
+    battle.wave = 2;
+    battle.enemy = createEnemy('shield_knight', battle.arena);
+    battle.meleeCooldownMs = SHIELD_KNIGHT_ATTACK_INTERVAL_MS;
+    battle.healCooldownMs = null;
+    return;
+  }
+  battle.outcome = 'victory';
+  feedbacks.push({ type: 'victory' });
+}
+
+function startHealCycleIfBroken(
+  battle: BattleState,
+  shieldBefore: number,
+): void {
+  if (
+    shieldBefore > 0 &&
+    battle.enemy.shield <= 0 &&
+    battle.enemy.id === 'shield_knight' &&
+    battle.healCooldownMs === null
+  ) {
+    battle.healCooldownMs = SHIELD_KNIGHT_HEAL_INTERVAL_MS;
+  }
+}
+
 export function createBattle(arena: BattleArena): BattleState {
   const resolved = resolveArena(arena);
   return {
@@ -181,9 +333,11 @@ export function createBattle(arena: BattleArena): BattleState {
       hp: ZOMBIE_MAX_HP,
       maxHp: ZOMBIE_MAX_HP,
     },
-    enemy: createPenitent(resolved),
+    enemy: createEnemy('penitent', resolved),
     outcome: 'ongoing',
     arena: resolved,
+    meleeCooldownMs: PENITENT_ATTACK_INTERVAL_MS,
+    healCooldownMs: null,
   };
 }
 
@@ -238,12 +392,12 @@ export function applyPlayerActions(
   }
 
   const feedbacks: BattleFeedback[] = [];
-  const enemy = battle.enemy;
 
   for (let i = 0; i < events.length; i++) {
     if (battle.outcome !== 'ongoing') {
       break;
     }
+    const enemy = battle.enemy;
     const ev = events[i];
     if (ev.type === 'burnout' || ev.type === 'seam_arc') {
       continue;
@@ -253,6 +407,41 @@ export function applyPlayerActions(
       const dist = enemy.x - zombie.x;
       if (dist > enemy.attackRangePx) {
         feedbacks.push({ type: 'whiff', actionType: ev.type });
+        continue;
+      }
+
+      if ((ev.type === 'slash' || ev.type === 'saw') && enemy.shield > 0) {
+        enemy.hp = Math.max(0, enemy.hp - DEFLECT_DAMAGE);
+        feedbacks.push({
+          type: 'deflect',
+          actionType: ev.type,
+          damage: DEFLECT_DAMAGE,
+        });
+        if (enemy.hp <= 0) {
+          handleEnemyDefeated(battle, feedbacks);
+        }
+        continue;
+      }
+
+      if (ev.type === 'rip' && enemy.shield > 0) {
+        const shieldBefore = enemy.shield;
+        const damage = ev.baseDamage * enemy.vulnMult;
+        const hpDamage = Math.min(enemy.hp, damage);
+        enemy.shield = 0;
+        enemy.hp = Math.max(0, enemy.hp - damage);
+        feedbacks.push({
+          type: 'shatter',
+          damage,
+          hpDamage,
+        });
+        if (enemy.hp <= 0) {
+          handleEnemyDefeated(battle, feedbacks);
+          continue;
+        }
+        startHealCycleIfBroken(battle, shieldBefore);
+        if (enemy.phase !== 'stunned') {
+          enterStunned(battle, SHATTER_STUN_MS, 1.0);
+        }
         continue;
       }
 
@@ -269,18 +458,30 @@ export function applyPlayerActions(
       });
 
       if (enemy.hp <= 0) {
-        feedbacks.push({ type: 'wave_cleared', wave: battle.wave });
-        battle.outcome = 'victory';
-        feedbacks.push({ type: 'victory' });
-        break;
+        handleEnemyDefeated(battle, feedbacks);
+        continue;
+      }
+
+      if (enemy.phase === 'channel_heal') {
+        enemy.healInterruptAccDmg += hpDamage;
+        if (enemy.healInterruptAccDmg >= SHIELD_KNIGHT_HEAL_INTERRUPT_DMG) {
+          feedbacks.push({ type: 'heal_interrupted', reason: 'damage' });
+          enemy.healInterruptAccDmg = 0;
+          battle.healCooldownMs = SHIELD_KNIGHT_HEAL_INTERVAL_MS;
+          enterIdleReadyOrApproach(battle, zombie.x);
+        }
       }
       continue;
     }
 
     if (ev.type === 'overload') {
       const damage = ev.baseDamage * enemy.vulnMult;
-      const hpDamage = Math.min(enemy.hp, damage);
-      enemy.hp = Math.max(0, enemy.hp - damage);
+      const shieldBefore = enemy.shield;
+      const shieldDamage = Math.min(enemy.shield, damage);
+      enemy.shield = Math.max(0, enemy.shield - shieldDamage);
+      const remainingDamage = damage - shieldDamage;
+      const hpDamage = Math.min(enemy.hp, remainingDamage);
+      enemy.hp = Math.max(0, enemy.hp - remainingDamage);
       feedbacks.push({
         type: 'hit',
         actionType: 'overload',
@@ -291,22 +492,26 @@ export function applyPlayerActions(
       });
 
       if (enemy.hp <= 0) {
-        feedbacks.push({ type: 'wave_cleared', wave: battle.wave });
-        battle.outcome = 'victory';
-        feedbacks.push({ type: 'victory' });
-        break;
+        handleEnemyDefeated(battle, feedbacks);
+        continue;
+      }
+
+      startHealCycleIfBroken(battle, shieldBefore);
+
+      if (enemy.phase === 'channel_heal') {
+        feedbacks.push({ type: 'heal_interrupted', reason: 'overload' });
+        enemy.healInterruptAccDmg = 0;
+        battle.healCooldownMs = SHIELD_KNIGHT_HEAL_INTERVAL_MS;
+        enterStunned(battle, OVERLOAD_STUN_MS, 1.0);
+        continue;
       }
 
       if (
         enemy.phase === 'approaching' ||
         enemy.phase === 'idle_ready' ||
-        enemy.phase === 'windup_melee' ||
-        enemy.phase === 'channel_heal'
+        enemy.phase === 'windup_melee'
       ) {
-        enemy.phase = 'stunned';
-        enemy.phaseElapsedMs = 0;
-        enemy.phaseDurationMs = OVERLOAD_STUN_MS;
-        enemy.vulnMult = 1.0;
+        enterStunned(battle, OVERLOAD_STUN_MS, 1.0);
       }
     }
   }
@@ -328,17 +533,16 @@ export function tickBattle(
 
   const feedbacks: BattleFeedback[] = [];
   let remMs = Math.max(0, dtMs);
-  const enemy = battle.enemy;
 
   while (remMs > 0 && battle.outcome === 'ongoing') {
+    const enemy = battle.enemy;
+    const spec = getEnemySpec(enemy.id);
     const dist = enemy.x - zombie.x;
 
     if (enemy.phase === 'approaching') {
       if (dist <= battle.arena.engageDistPx) {
-        enemy.phase = 'idle_ready';
-        enemy.phaseElapsedMs = 0;
-        enemy.phaseDurationMs = PENITENT_ATTACK_INTERVAL_MS;
-        enemy.vulnMult = 1.0;
+        battle.meleeCooldownMs = spec.attackIntervalMs;
+        enterIdleReady(battle);
         continue;
       }
       const neededPx = dist - battle.arena.engageDistPx;
@@ -350,12 +554,12 @@ export function tickBattle(
             : remMs;
         enemy.x = zombie.x + battle.arena.engageDistPx;
         remMs = Math.max(0, remMs - timeUsedMs);
-        enemy.phase = 'idle_ready';
-        enemy.phaseElapsedMs = 0;
-        enemy.phaseDurationMs = PENITENT_ATTACK_INTERVAL_MS;
-        enemy.vulnMult = 1.0;
+        advanceHealCooldown(battle, timeUsedMs);
+        battle.meleeCooldownMs = spec.attackIntervalMs;
+        enterIdleReady(battle);
       } else {
         enemy.x -= maxMovePx;
+        advanceHealCooldown(battle, remMs);
         remMs = 0;
       }
       continue;
@@ -363,20 +567,33 @@ export function tickBattle(
 
     if (enemy.phase === 'idle_ready') {
       if (dist > battle.arena.engageDistPx) {
-        enemy.phase = 'approaching';
-        enemy.phaseElapsedMs = 0;
-        enemy.phaseDurationMs = 0;
+        enterApproaching(battle);
         continue;
       }
-      const remaining = Math.max(0, enemy.phaseDurationMs - enemy.phaseElapsedMs);
-      if (remMs >= remaining) {
-        remMs -= remaining;
-        enemy.phase = 'windup_melee';
-        enemy.phaseElapsedMs = 0;
-        enemy.phaseDurationMs = PENITENT_WINDUP_MS;
-      } else {
-        enemy.phaseElapsedMs += remMs;
-        remMs = 0;
+      if (battle.meleeCooldownMs <= 0) {
+        startWindupMelee(battle);
+        continue;
+      }
+      if (battle.healCooldownMs !== null && battle.healCooldownMs <= 0) {
+        startChannelHeal(battle);
+        continue;
+      }
+      const nextDueMs =
+        battle.healCooldownMs !== null
+          ? Math.min(battle.meleeCooldownMs, battle.healCooldownMs)
+          : battle.meleeCooldownMs;
+      const stepMs = Math.min(remMs, nextDueMs);
+      remMs -= stepMs;
+      battle.meleeCooldownMs = Math.max(0, battle.meleeCooldownMs - stepMs);
+      advanceHealCooldown(battle, stepMs);
+      enemy.phaseElapsedMs = Math.max(
+        0,
+        spec.attackIntervalMs - battle.meleeCooldownMs,
+      );
+      if (battle.meleeCooldownMs <= 0) {
+        startWindupMelee(battle);
+      } else if (battle.healCooldownMs !== null && battle.healCooldownMs <= 0) {
+        startChannelHeal(battle);
       }
       continue;
     }
@@ -385,25 +602,24 @@ export function tickBattle(
       const remaining = Math.max(0, enemy.phaseDurationMs - enemy.phaseElapsedMs);
       if (remMs >= remaining) {
         remMs -= remaining;
+        advanceHealCooldown(battle, remaining);
         const hitDist = enemy.x - zombie.x;
         if (hitDist > enemy.attackRangePx) {
+          battle.meleeCooldownMs = spec.attackIntervalMs;
           enemy.phase = 'idle_ready';
           enemy.phaseElapsedMs = 0;
-          enemy.phaseDurationMs = PENITENT_ATTACK_INTERVAL_MS;
+          enemy.phaseDurationMs = spec.attackIntervalMs;
         } else if (zombie.isParrying) {
           feedbacks.push({
             type: 'perfect_parry',
             heatDelta: -PARRY_HEAT_REDUCE,
           });
-          enemy.phase = 'stunned';
-          enemy.phaseElapsedMs = 0;
-          enemy.phaseDurationMs = PARRY_STUN_MS;
-          enemy.vulnMult = PARRY_VULN_MULT;
+          enterStunned(battle, PARRY_STUN_MS, PARRY_VULN_MULT);
         } else {
-          battle.zombie.hp = Math.max(0, battle.zombie.hp - PENITENT_MELEE_DAMAGE);
+          battle.zombie.hp = Math.max(0, battle.zombie.hp - spec.meleeDamage);
           feedbacks.push({
             type: 'zombie_hit',
-            damage: PENITENT_MELEE_DAMAGE,
+            damage: spec.meleeDamage,
             source: 'melee',
           });
           if (battle.zombie.hp <= 0) {
@@ -411,13 +627,37 @@ export function tickBattle(
             feedbacks.push({ type: 'defeat' });
             break;
           }
-          enemy.phase = 'idle_ready';
-          enemy.phaseElapsedMs = 0;
-          enemy.phaseDurationMs = PENITENT_ATTACK_INTERVAL_MS;
+          battle.meleeCooldownMs = spec.attackIntervalMs;
+          if (hitDist <= battle.arena.engageDistPx) {
+            enterIdleReady(battle);
+          } else {
+            enemy.phase = 'idle_ready';
+            enemy.phaseElapsedMs = 0;
+            enemy.phaseDurationMs = spec.attackIntervalMs;
+          }
         }
       } else {
         enemy.phaseElapsedMs += remMs;
+        advanceHealCooldown(battle, remMs);
         remMs = 0;
+      }
+      continue;
+    }
+
+    if (enemy.phase === 'channel_heal') {
+      const remaining = Math.max(0, enemy.phaseDurationMs - enemy.phaseElapsedMs);
+      const stepMs = Math.min(remMs, remaining);
+      remMs -= stepMs;
+      enemy.phaseElapsedMs += stepMs;
+      enemy.hp = Math.min(
+        enemy.maxHp,
+        enemy.hp + (SHIELD_KNIGHT_HEAL_PER_S * stepMs) / 1000,
+      );
+      battle.meleeCooldownMs = Math.max(0, battle.meleeCooldownMs - stepMs);
+      if (enemy.phaseElapsedMs >= enemy.phaseDurationMs) {
+        enemy.healInterruptAccDmg = 0;
+        battle.healCooldownMs = SHIELD_KNIGHT_HEAL_INTERVAL_MS;
+        enterIdleReadyOrApproach(battle, zombie.x);
       }
       continue;
     }
@@ -426,18 +666,13 @@ export function tickBattle(
       const remaining = Math.max(0, enemy.phaseDurationMs - enemy.phaseElapsedMs);
       if (remMs >= remaining) {
         remMs -= remaining;
+        advanceHealCooldown(battle, remaining);
         enemy.vulnMult = 1.0;
-        if (enemy.x - zombie.x <= battle.arena.engageDistPx) {
-          enemy.phase = 'idle_ready';
-          enemy.phaseElapsedMs = 0;
-          enemy.phaseDurationMs = PENITENT_ATTACK_INTERVAL_MS;
-        } else {
-          enemy.phase = 'approaching';
-          enemy.phaseElapsedMs = 0;
-          enemy.phaseDurationMs = 0;
-        }
+        battle.meleeCooldownMs = spec.attackIntervalMs;
+        enterIdleReadyOrApproach(battle, zombie.x);
       } else {
         enemy.phaseElapsedMs += remMs;
+        advanceHealCooldown(battle, remMs);
         remMs = 0;
       }
       continue;

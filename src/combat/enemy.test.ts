@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ActionEvent } from '../core/game-state';
 import {
+  DEFLECT_DAMAGE,
   OVERLOAD_STUN_MS,
   PARRY_HEAT_REDUCE,
   PARRY_STUN_MS,
@@ -9,6 +10,14 @@ import {
   PENITENT_MAX_HP,
   PENITENT_MELEE_DAMAGE,
   PENITENT_WINDUP_MS,
+  SHATTER_STUN_MS,
+  SHIELD_KNIGHT_ATTACK_INTERVAL_MS,
+  SHIELD_KNIGHT_HEAL_DURATION_MS,
+  SHIELD_KNIGHT_HEAL_INTERVAL_MS,
+  SHIELD_KNIGHT_MAX_HP,
+  SHIELD_KNIGHT_MELEE_DAMAGE,
+  SHIELD_KNIGHT_SHIELD,
+  SHIELD_KNIGHT_WINDUP_MS,
   ZOMBIE_MAX_HP,
 } from './combat-config';
 import {
@@ -17,6 +26,7 @@ import {
   resizeBattle,
   tickBattle,
   type BattleArena,
+  type BattleState,
 } from './enemy';
 
 const ARENA: BattleArena = {
@@ -264,11 +274,33 @@ describe('combat base & Wave 1 penitent', () => {
   it('8. victory and defeat freeze BattleState against further actions and ticks', () => {
     const bWin = createBattle(ARENA);
     bWin.enemy.hp = 10;
+    const wave1ClearFb = applyPlayerActions(
+      bWin,
+      [makeAction('slash')],
+      { x: 350, isParrying: false },
+      100,
+    );
+    expect(wave1ClearFb).toEqual([
+      {
+        type: 'hit',
+        actionType: 'slash',
+        damage: 12,
+        hpDamage: 10,
+        isCrit: false,
+        isRanged: false,
+      },
+      { type: 'wave_cleared', wave: 1 },
+    ]);
+    expect(bWin.outcome).toBe('ongoing');
+    expect(bWin.wave).toBe(2);
+
+    bWin.enemy.shield = 0;
+    bWin.enemy.hp = 10;
     const winFb = applyPlayerActions(
       bWin,
       [makeAction('slash'), makeAction('rip')],
       { x: 350, isParrying: false },
-      100,
+      200,
     );
     expect(winFb).toEqual([
       {
@@ -279,7 +311,7 @@ describe('combat base & Wave 1 penitent', () => {
         isCrit: false,
         isRanged: false,
       },
-      { type: 'wave_cleared', wave: 1 },
+      { type: 'wave_cleared', wave: 2 },
       { type: 'victory' },
     ]);
     expect(bWin.outcome).toBe('victory');
@@ -341,5 +373,437 @@ describe('combat base & Wave 1 penitent', () => {
     );
     expect(fb).toEqual([]);
     expect(b.enemy.hp).toBe(PENITENT_MAX_HP);
+  });
+});
+
+function spawnWave2Battle(): BattleState {
+  const b = createBattle(ARENA);
+  b.enemy.hp = 10;
+  applyPlayerActions(b, [makeAction('slash')], { x: 350, isParrying: false }, 100);
+  return b;
+}
+
+describe('Wave 2 shield_knight', () => {
+  it('11. G-2 defeating penitent immediately spawns shield_knight approaching and preserves zombie HP', () => {
+    const b = createBattle(ARENA);
+    b.zombie.hp = 55;
+    b.enemy.hp = 12;
+    const fb = applyPlayerActions(
+      b,
+      [makeAction('slash')],
+      { x: 350, isParrying: false },
+      100,
+    );
+    expect(fb).toEqual([
+      {
+        type: 'hit',
+        actionType: 'slash',
+        damage: 12,
+        hpDamage: 12,
+        isCrit: false,
+        isRanged: false,
+      },
+      { type: 'wave_cleared', wave: 1 },
+    ]);
+    expect(b.outcome).toBe('ongoing');
+    expect(b.wave).toBe(2);
+    expect(b.zombie.hp).toBe(55);
+    expect(b.enemy).toMatchObject({
+      id: 'shield_knight',
+      name: '圣银重盾卫',
+      hp: SHIELD_KNIGHT_MAX_HP,
+      maxHp: SHIELD_KNIGHT_MAX_HP,
+      shield: SHIELD_KNIGHT_SHIELD,
+      maxShield: SHIELD_KNIGHT_SHIELD,
+      x: ARENA.enemySpawnX,
+      phase: 'approaching',
+      vulnMult: 1.0,
+      healInterruptAccDmg: 0,
+    });
+  });
+
+  it('12. R-S2.3 / G-1 shield_knight approaches, winds up 800ms every 3.5s, deals 18 damage, and can be parried', () => {
+    const b = spawnWave2Battle();
+    const z = { x: 100, isParrying: false };
+
+    tickBattle(b, 2320, z, 2320);
+    expect(b.enemy.phase).toBe('idle_ready');
+    expect(b.enemy.x).toBeCloseTo(168, 6);
+
+    tickBattle(b, SHIELD_KNIGHT_ATTACK_INTERVAL_MS, z, 5820);
+    expect(b.enemy.phase).toBe('windup_melee');
+    expect(b.enemy.phaseDurationMs).toBe(SHIELD_KNIGHT_WINDUP_MS);
+
+    const hitFb = tickBattle(b, SHIELD_KNIGHT_WINDUP_MS, z, 6620);
+    expect(hitFb).toEqual([
+      { type: 'zombie_hit', damage: SHIELD_KNIGHT_MELEE_DAMAGE, source: 'melee' },
+    ]);
+    expect(b.zombie.hp).toBe(ZOMBIE_MAX_HP - SHIELD_KNIGHT_MELEE_DAMAGE);
+    expect(b.enemy.phase).toBe('idle_ready');
+
+    tickBattle(b, SHIELD_KNIGHT_ATTACK_INTERVAL_MS, { x: 100, isParrying: true }, 10120);
+    expect(b.enemy.phase).toBe('windup_melee');
+    const parryFb = tickBattle(
+      b,
+      SHIELD_KNIGHT_WINDUP_MS,
+      { x: 100, isParrying: true },
+      10920,
+    );
+    expect(parryFb).toEqual([
+      { type: 'perfect_parry', heatDelta: -PARRY_HEAT_REDUCE },
+    ]);
+    expect(b.zombie.hp).toBe(ZOMBIE_MAX_HP - SHIELD_KNIGHT_MELEE_DAMAGE);
+    expect(b.enemy.phase).toBe('stunned');
+    expect(b.enemy.phaseDurationMs).toBe(PARRY_STUN_MS);
+    expect(b.enemy.vulnMult).toBe(PARRY_VULN_MULT);
+  });
+
+  it('13. G-8 slash and saw deflect for fixed 1 HP without damaging shield or applying vulnMult', () => {
+    const b = spawnWave2Battle();
+    b.enemy.x = 160;
+    const z = { x: 100, isParrying: true };
+    tickBattle(
+      b,
+      SHIELD_KNIGHT_ATTACK_INTERVAL_MS + SHIELD_KNIGHT_WINDUP_MS,
+      z,
+      4300,
+    );
+    expect(b.enemy.phase).toBe('stunned');
+    expect(b.enemy.vulnMult).toBe(PARRY_VULN_MULT);
+
+    const fb = applyPlayerActions(
+      b,
+      [makeAction('slash'), makeAction('saw')],
+      { x: 100, isParrying: false },
+      4400,
+    );
+    expect(fb).toEqual([
+      { type: 'deflect', actionType: 'slash', damage: DEFLECT_DAMAGE },
+      { type: 'deflect', actionType: 'saw', damage: DEFLECT_DAMAGE },
+    ]);
+    expect(b.enemy.shield).toBe(SHIELD_KNIGHT_SHIELD);
+    expect(b.enemy.hp).toBe(SHIELD_KNIGHT_MAX_HP - 2 * DEFLECT_DAMAGE);
+
+    const whiffFb = applyPlayerActions(
+      b,
+      [makeAction('slash')],
+      { x: 70, isParrying: false },
+      4500,
+    );
+    expect(whiffFb).toEqual([{ type: 'whiff', actionType: 'slash' }]);
+    expect(b.enemy.hp).toBe(SHIELD_KNIGHT_MAX_HP - 2 * DEFLECT_DAMAGE);
+  });
+
+  it('14. G-16 / G-17 rip shatters shield, deals 30 * pre-shatter vulnMult HP, stuns 800ms if not stunned, and never stacks stunned', () => {
+    const b = spawnWave2Battle();
+    b.enemy.x = 160;
+    const fb = applyPlayerActions(
+      b,
+      [makeAction('rip')],
+      { x: 100, isParrying: false },
+      100,
+    );
+    expect(fb).toEqual([{ type: 'shatter', damage: 30, hpDamage: 30 }]);
+    expect(b.enemy.shield).toBe(0);
+    expect(b.enemy.hp).toBe(SHIELD_KNIGHT_MAX_HP - 30);
+    expect(b.enemy.phase).toBe('stunned');
+    expect(b.enemy.phaseDurationMs).toBe(SHATTER_STUN_MS);
+    expect(b.enemy.vulnMult).toBe(1.0);
+
+    tickBattle(b, SHATTER_STUN_MS, { x: 100, isParrying: false }, 900);
+    expect(b.enemy.phase).toBe('idle_ready');
+    const postBreakRip = applyPlayerActions(
+      b,
+      [makeAction('rip')],
+      { x: 100, isParrying: false },
+      950,
+    );
+    expect(postBreakRip).toEqual([
+      {
+        type: 'hit',
+        actionType: 'rip',
+        damage: 30,
+        hpDamage: 30,
+        isCrit: true,
+        isRanged: false,
+      },
+    ]);
+    expect(b.enemy.phase).toBe('idle_ready');
+
+    const bParried = spawnWave2Battle();
+    bParried.enemy.x = 160;
+    tickBattle(
+      bParried,
+      SHIELD_KNIGHT_ATTACK_INTERVAL_MS + SHIELD_KNIGHT_WINDUP_MS,
+      { x: 100, isParrying: true },
+      4300,
+    );
+    tickBattle(bParried, 300, { x: 100, isParrying: false }, 4600);
+    expect(bParried.enemy.phase).toBe('stunned');
+    expect(bParried.enemy.phaseElapsedMs).toBe(300);
+    expect(bParried.enemy.phaseDurationMs).toBe(PARRY_STUN_MS);
+    expect(bParried.enemy.vulnMult).toBe(PARRY_VULN_MULT);
+
+    const shatterParriedFb = applyPlayerActions(
+      bParried,
+      [makeAction('rip')],
+      { x: 100, isParrying: false },
+      4600,
+    );
+    expect(shatterParriedFb).toEqual([
+      { type: 'shatter', damage: 45, hpDamage: 45 },
+    ]);
+    expect(bParried.enemy.shield).toBe(0);
+    expect(bParried.enemy.hp).toBe(SHIELD_KNIGHT_MAX_HP - 45);
+    expect(bParried.enemy.phase).toBe('stunned');
+    expect(bParried.enemy.phaseElapsedMs).toBe(300);
+    expect(bParried.enemy.phaseDurationMs).toBe(PARRY_STUN_MS);
+    expect(bParried.enemy.vulnMult).toBe(PARRY_VULN_MULT);
+
+    const bOverloaded = spawnWave2Battle();
+    bOverloaded.enemy.x = 160;
+    applyPlayerActions(
+      bOverloaded,
+      [makeAction('overload')],
+      { x: 50, isParrying: false },
+      100,
+    );
+    tickBattle(bOverloaded, 200, { x: 100, isParrying: false }, 300);
+    const shatterOverloadFb = applyPlayerActions(
+      bOverloaded,
+      [makeAction('rip')],
+      { x: 100, isParrying: false },
+      300,
+    );
+    expect(shatterOverloadFb).toEqual([
+      { type: 'shatter', damage: 30, hpDamage: 30 },
+    ]);
+    expect(bOverloaded.enemy.shield).toBe(0);
+    expect(bOverloaded.enemy.hp).toBe(SHIELD_KNIGHT_MAX_HP - 30);
+    expect(bOverloaded.enemy.phase).toBe('stunned');
+    expect(bOverloaded.enemy.phaseElapsedMs).toBe(200);
+    expect(bOverloaded.enemy.phaseDurationMs).toBe(OVERLOAD_STUN_MS);
+    expect(bOverloaded.enemy.vulnMult).toBe(1.0);
+  });
+
+  it('15. G-8 overload strips shield first, overflows to HP, breaks shield without 800ms shatter stun, and starts heal cycle', () => {
+    const b = spawnWave2Battle();
+    b.enemy.x = 160;
+    const z = { x: 50, isParrying: false };
+
+    const fb1 = applyPlayerActions(b, [makeAction('overload')], z, 100);
+    expect(fb1).toEqual([
+      {
+        type: 'hit',
+        actionType: 'overload',
+        damage: 45,
+        hpDamage: 0,
+        isCrit: true,
+        isRanged: true,
+      },
+    ]);
+    expect(b.enemy.shield).toBe(55);
+    expect(b.enemy.hp).toBe(SHIELD_KNIGHT_MAX_HP);
+    expect(b.enemy.phase).toBe('stunned');
+    expect(b.enemy.phaseDurationMs).toBe(OVERLOAD_STUN_MS);
+
+    tickBattle(b, OVERLOAD_STUN_MS, { x: 100, isParrying: false }, 1100);
+    const fb2 = applyPlayerActions(b, [makeAction('overload')], z, 1200);
+    expect(fb2[0]).toMatchObject({ damage: 45, hpDamage: 0 });
+    expect(b.enemy.shield).toBe(10);
+    expect(b.enemy.hp).toBe(SHIELD_KNIGHT_MAX_HP);
+
+    tickBattle(b, OVERLOAD_STUN_MS, { x: 100, isParrying: false }, 2200);
+    const fb3 = applyPlayerActions(b, [makeAction('overload')], z, 2300);
+    expect(fb3).toEqual([
+      {
+        type: 'hit',
+        actionType: 'overload',
+        damage: 45,
+        hpDamage: 35,
+        isCrit: true,
+        isRanged: true,
+      },
+    ]);
+    expect(b.enemy.shield).toBe(0);
+    expect(b.enemy.hp).toBe(SHIELD_KNIGHT_MAX_HP - 35);
+    expect(b.enemy.phase).toBe('stunned');
+    expect(b.enemy.phaseDurationMs).toBe(OVERLOAD_STUN_MS);
+
+    const bSingleBreak = spawnWave2Battle();
+    bSingleBreak.enemy.x = 160;
+    bSingleBreak.enemy.shield = 25;
+    applyPlayerActions(
+      bSingleBreak,
+      [makeAction('overload')],
+      { x: 100, isParrying: false },
+      100,
+    );
+    expect(bSingleBreak.enemy.shield).toBe(0);
+    expect(bSingleBreak.enemy.hp).toBe(SHIELD_KNIGHT_MAX_HP - 20);
+    expect(bSingleBreak.enemy.phase).toBe('stunned');
+    expect(bSingleBreak.enemy.phaseDurationMs).toBe(OVERLOAD_STUN_MS);
+
+    tickBattle(
+      bSingleBreak,
+      SHIELD_KNIGHT_HEAL_INTERVAL_MS,
+      { x: 100, isParrying: false },
+      5100,
+    );
+    expect(bSingleBreak.enemy.phase).toBe('windup_melee');
+
+    tickBattle(bSingleBreak, 300, { x: 100, isParrying: false }, 5400);
+    expect(bSingleBreak.enemy.phase).toBe('channel_heal');
+  });
+
+  it('16. G-7 channel_heal restores 20 HP/s clamped to maxHp, resets counter per cast, and interrupts on >=40 HP dmg or overload', () => {
+    const b = spawnWave2Battle();
+    b.enemy.x = 160;
+    b.enemy.shield = 0;
+    b.healCooldownMs = 0;
+    b.enemy.hp = 300;
+
+    tickBattle(b, 1, { x: 100, isParrying: false }, 1);
+    expect(b.enemy.phase).toBe('channel_heal');
+
+    tickBattle(b, SHIELD_KNIGHT_HEAL_DURATION_MS - 1, { x: 100, isParrying: false }, 2500);
+    expect(b.enemy.hp).toBeCloseTo(350, 6);
+    expect(b.enemy.phase).toBe('idle_ready');
+
+    tickBattle(b, SHIELD_KNIGHT_HEAL_INTERVAL_MS, { x: 100, isParrying: true }, 7500);
+    expect(b.enemy.phase).toBe('channel_heal');
+    tickBattle(b, SHIELD_KNIGHT_HEAL_DURATION_MS, { x: 100, isParrying: true }, 10000);
+    expect(b.enemy.hp).toBe(SHIELD_KNIGHT_MAX_HP);
+    expect(b.enemy.phase).toBe('windup_melee');
+
+    const bIntDmg = spawnWave2Battle();
+    bIntDmg.enemy.x = 160;
+    bIntDmg.enemy.shield = 0;
+    bIntDmg.healCooldownMs = 0;
+    bIntDmg.enemy.hp = 250;
+    tickBattle(bIntDmg, 1, { x: 100, isParrying: false }, 1);
+    expect(bIntDmg.enemy.phase).toBe('channel_heal');
+
+    const subInt = applyPlayerActions(
+      bIntDmg,
+      [makeAction('rip'), makeAction('saw')],
+      { x: 100, isParrying: false },
+      50,
+    );
+    expect(subInt).toHaveLength(2);
+    expect(subInt.every((f) => f.type === 'hit')).toBe(true);
+    expect(bIntDmg.enemy.phase).toBe('channel_heal');
+    expect(bIntDmg.enemy.healInterruptAccDmg).toBe(36);
+
+    const doInt = applyPlayerActions(
+      bIntDmg,
+      [makeAction('saw')],
+      { x: 100, isParrying: false },
+      100,
+    );
+    expect(doInt).toEqual([
+      {
+        type: 'hit',
+        actionType: 'saw',
+        damage: 6,
+        hpDamage: 6,
+        isCrit: false,
+        isRanged: false,
+      },
+      { type: 'heal_interrupted', reason: 'damage' },
+    ]);
+    expect(bIntDmg.enemy.phase).toBe('idle_ready');
+    expect(bIntDmg.enemy.healInterruptAccDmg).toBe(0);
+
+    tickBattle(bIntDmg, SHIELD_KNIGHT_HEAL_INTERVAL_MS - 100, { x: 100, isParrying: false }, 4900);
+    expect(bIntDmg.enemy.phase).not.toBe('channel_heal');
+    tickBattle(bIntDmg, 100, { x: 100, isParrying: false }, 5000);
+    expect(bIntDmg.enemy.phase).toBe('channel_heal');
+
+    const stillSub = applyPlayerActions(
+      bIntDmg,
+      [makeAction('rip')],
+      { x: 100, isParrying: false },
+      5050,
+    );
+    expect(stillSub).toHaveLength(1);
+    expect(bIntDmg.enemy.phase).toBe('channel_heal');
+
+    const intOverload = applyPlayerActions(
+      bIntDmg,
+      [makeAction('overload')],
+      { x: 10, isParrying: false },
+      5100,
+    );
+    expect(intOverload).toEqual([
+      {
+        type: 'hit',
+        actionType: 'overload',
+        damage: 45,
+        hpDamage: 45,
+        isCrit: true,
+        isRanged: true,
+      },
+      { type: 'heal_interrupted', reason: 'overload' },
+    ]);
+    expect(bIntDmg.enemy.phase).toBe('stunned');
+    expect(bIntDmg.enemy.phaseDurationMs).toBe(OVERLOAD_STUN_MS);
+    expect(bIntDmg.enemy.vulnMult).toBe(1.0);
+
+    tickBattle(bIntDmg, SHIELD_KNIGHT_HEAL_INTERVAL_MS - 1, { x: 100, isParrying: false }, 10099);
+    expect(bIntDmg.enemy.phase).not.toBe('channel_heal');
+    tickBattle(bIntDmg, 1, { x: 100, isParrying: false }, 10100);
+    expect(bIntDmg.enemy.phase).toBe('windup_melee');
+    tickBattle(bIntDmg, 300, { x: 100, isParrying: false }, 10400);
+    expect(bIntDmg.enemy.phase).toBe('channel_heal');
+  });
+
+  it('17. G-7 channel_heal and windup_melee never overlap and deferred one starts immediately upon returning to idle_ready', () => {
+    const bHealAfterMelee = spawnWave2Battle();
+    bHealAfterMelee.enemy.x = 160;
+    bHealAfterMelee.enemy.shield = 0;
+    bHealAfterMelee.meleeCooldownMs = 200;
+    bHealAfterMelee.healCooldownMs = 500;
+    bHealAfterMelee.enemy.phase = 'idle_ready';
+
+    tickBattle(bHealAfterMelee, 200, { x: 100, isParrying: false }, 200);
+    expect(bHealAfterMelee.enemy.phase).toBe('windup_melee');
+
+    tickBattle(bHealAfterMelee, 400, { x: 100, isParrying: false }, 600);
+    expect(bHealAfterMelee.enemy.phase).toBe('windup_melee');
+    expect(bHealAfterMelee.healCooldownMs).toBe(0);
+
+    const meleeDoneFb = tickBattle(
+      bHealAfterMelee,
+      SHIELD_KNIGHT_WINDUP_MS - 400,
+      { x: 100, isParrying: false },
+      1000,
+    );
+    expect(meleeDoneFb).toEqual([
+      { type: 'zombie_hit', damage: SHIELD_KNIGHT_MELEE_DAMAGE, source: 'melee' },
+    ]);
+    expect(bHealAfterMelee.enemy.phase).toBe('channel_heal');
+
+    const bMeleeAfterHeal = spawnWave2Battle();
+    bMeleeAfterHeal.enemy.x = 160;
+    bMeleeAfterHeal.enemy.shield = 0;
+    bMeleeAfterHeal.meleeCooldownMs = 1500;
+    bMeleeAfterHeal.healCooldownMs = 500;
+    bMeleeAfterHeal.enemy.phase = 'idle_ready';
+
+    tickBattle(bMeleeAfterHeal, 500, { x: 100, isParrying: false }, 500);
+    expect(bMeleeAfterHeal.enemy.phase).toBe('channel_heal');
+
+    tickBattle(bMeleeAfterHeal, 1500, { x: 100, isParrying: false }, 2000);
+    expect(bMeleeAfterHeal.enemy.phase).toBe('channel_heal');
+    expect(bMeleeAfterHeal.meleeCooldownMs).toBe(0);
+
+    tickBattle(
+      bMeleeAfterHeal,
+      SHIELD_KNIGHT_HEAL_DURATION_MS - 1500,
+      { x: 100, isParrying: false },
+      3000,
+    );
+    expect(bMeleeAfterHeal.enemy.phase).toBe('windup_melee');
   });
 });
