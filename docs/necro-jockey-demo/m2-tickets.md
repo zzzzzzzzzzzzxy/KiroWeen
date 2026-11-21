@@ -7,7 +7,7 @@
 | Ticket | 一句话目标 | 触及核心文件 | 前置依赖 | 并行性 | 建议执行 / 评审 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | T1 | 战斗底座 + Wave 1 教廷苦修者可玩 | `src/combat/*`（新增）、`src/core/game-state.ts`、`src/render/layout.ts`、`src/main.ts`、`src/render/renderer.ts` | 无 | 起点 | 实现：Kiro / 评审：Codex |
-| T2 | Wave 2 圣银重盾卫 | `src/combat/enemy.ts`、`combat-config.ts`、`enemy.test.ts` | T1；M2-Q1 只阻塞一条断言 | 顺序（同文件） | 实现：Kiro / 评审：Codex |
+| T2 | Wave 2 圣银重盾卫 | `src/combat/enemy.ts`、`combat-config.ts`、`enemy.test.ts` | T1 | 顺序（同文件） | 实现：Kiro / 评审：Codex |
 | T3 | Wave 3 断头台处刑官 | 同 T2 | T2 | 顺序（同文件） | 实现：Kiro / 评审：Codex |
 | T4 | 敌人渲染与战场 HUD | `src/render/renderer.ts`、`src/render/zombie-frames.ts`、`src/render/battle-view.ts`（可选新增）、`tests/e2e/*.py` | T1 后启动，T3 推送后收尾 | 半并行（与 T2/T3 文件不重叠） | 实现：Kiro / 评审：Codex |
 | T5 | 敌人状态机 TLA+ 形式化验证 | `verification/enemy/`（新增）、`verification/run.sh`、`.kiro/skills/verify-enemy-fsm/SKILL.md`（新增） | T1 后启动，T3 推送后收尾 | 半并行（不碰产品代码） | 验证：Kiro / 复核改坏版证据：Codex |
@@ -63,7 +63,7 @@ flowchart LR
   - [ ] G-2：击败教廷苦修者后立即在出场位置刷出圣银重盾卫，从 `approaching` 开始；僵尸 HP 保留不回血。击败圣银重盾卫暂时进入 `victory`（T3 改为刷 Wave 3）。
   - [ ] R-S2.3 / G-1：HP 380、白盾 100；蓄力锤 800ms、间隔 3.5s、伤害 18，可完美弹反。
   - [ ] 白盾大于 0 时顺劈与鬼畜电锯为 `deflect`：固定 1 点扣 HP，不扣盾，不乘倍率（G-8）。
-  - [ ] 逆向拔刀在白盾大于 0 时为 `shatter`：盾清零，进入 `stunned` 800ms，`vulnMult = 1.0`；这一刀是否同时扣 HP 按 M2-Q1 的裁定写断言，未裁定前此条标为阻塞。盾已为 0 时逆向拔刀只造成伤害。
+  - [ ] 逆向拔刀在白盾大于 0 时为 `shatter`：盾清零，这一刀同时按 `30 × vulnMult` 扣 HP（倍率取破盾前的值，G-16），然后进入 `stunned` 800ms，`vulnMult = 1.0`。盾已为 0 时逆向拔刀只造成伤害。
   - [ ] 紫电先扣盾、余量扣 HP；打到盾为 0 算已破盾，但不触发 800ms 僵直（G-8）。
   - [ ] 破盾后每 5.0s 进入 2.5s `channel_heal`，每秒回 20 HP（不超过上限）；本次吟唱累计实际 HP 伤害达到 40 或受到紫电即打断，反馈 `heal_interrupted`；间隔从上一次吟唱结束算起（G-7）。
   - [ ] `channel_heal` 与 `windup_melee` 不重叠，后到点的一方等回到 `idle_ready` 立即执行（G-7）。
@@ -71,7 +71,7 @@ flowchart LR
 - **依赖**：T1（同文件递进）。
 - **涉及文件**：`src/combat/enemy.ts`、`src/combat/combat-config.ts`、`src/combat/enemy.test.ts`。不改 `main.ts` 与渲染。
 - **停止点**：过完通用门并推送后停手交 review，不做 Wave 3 内容。
-- **建议分工**：实现 Kiro；评审 Codex（Spec 轴对照 R-S2.3、G-1、G-2、G-6、G-7、G-8）。
+- **建议分工**：实现 Kiro；评审 Codex（Spec 轴对照 R-S2.3、G-1、G-2、G-6、G-7、G-8、G-16）。
 
 ### T3：Wave 3 断头台处刑官
 
@@ -123,7 +123,7 @@ flowchart LR
 
 ## 3. 交接看板
 
-1. 用户裁定 `open-questions.md` 的 M2-Q1（可以在 T1 进行时裁定，T2 开工前需要答案）。
+1. `open-questions.md` 的 M2-Q1 已裁定（G-16），无阻塞项。
 2. suzy 按本清单建 1 个 milestone 跟踪 issue 与 T1–T5 五个 ticket issue（`ops#N`），issue 里记 thread 名。
 3. 开跑顺序：T1 → T2 → T3 顺序执行；T1 推送后同时开 T4 与 T5 的 thread；T3 推送后 T4、T5 收尾。
 4. 每张 ticket 推送后由不同 agent 在已推分支上做两轴 review；用户真机 feel review 不阻塞下一张。
