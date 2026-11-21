@@ -1,8 +1,10 @@
 ---
-inclusion: always
+inclusion: manual
 ---
 
-# Necro-Jockey Day 2 硬约束
+# Necro-Jockey Day 2 硬约束（已归档）
+
+Day 2 已结束。Day 3 起以根目录 `AGENTS.md`、`docs/necro-jockey-demo/requirements.md` 与 `design.md`、`GLOSSARY.md` 为准；本文件只作历史参考，其中禁改 `src/core/` 等文件、提交不签名、不许 push 的条款均已失效。
 
 本文件对规划方（Kiro）和执行方（agy）同样生效。Day 2 起它取代 `necro-jockey-day1.md`；与其他文件冲突时，以本文件为准。
 spec：`.kiro/specs/necro-jockey-slice-day2/`。

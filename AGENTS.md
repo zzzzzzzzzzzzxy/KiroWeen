@@ -1,17 +1,26 @@
-# 执行方规则（Antigravity / agy 必读）
+# KiroWeen / Necro-Jockey 仓库导航
 
-当前阶段：Day 2（30 秒垂直切片）。Day 1 的 spec 只作参考。
+当前阶段：Day 3 完整可玩 Demo，M2（Stage 2：真战场与 3 波敌人 AI）。Day 1 / Day 2 的 spec 与 steering 已归档，只作历史参考。
 
-1. 开工前依次读：
-   - `.kiro/steering/necro-jockey-day2.md`
-   - `.kiro/specs/necro-jockey-slice-day2/requirements.md`
-   - `.kiro/specs/necro-jockey-slice-day2/design.md`
-   - `.kiro/specs/necro-jockey-slice-day2/tasks.md`
-   - `.kiro/skills/verify-lock-frame/SKILL.md`（锁帧验证怎么跑、结果怎么读）
-   - 需要时参考 Day 1：`.kiro/specs/necro-jockey-greybox-day1/` 下的三个文件
-2. `.kiro/` 和 `verification/` 目录只读，任何情况下都不要修改、新增、删除其中的文件。`npm run verify` 可以运行。
-3. 只做 `tasks.md` 里列出的任务，按顺序做。spec 没写的不做。
-4. 遇到 spec 模糊或互相矛盾的地方，或测试结果和 spec 的期望值对不上：停下，把问题写进根目录 `open-questions.md`，不要自己猜一个实现，不要调参数。
-5. 不发网络请求、不接外部 API、不提交任何密钥。不新增 npm 包。页面加载同源的 `/audio/in-a-heartbeat.mp3` 是 spec 允许的唯一新增请求。
-6. 在 `exec/necro-jockey-day2` 分支工作，每完成一个任务提交一次，提交信息以任务编号开头，例如 `D2-S03: 节拍网格和段落`。
-7. 本地提交一律不签名：`git -c commit.gpgsign=false commit -m "..."`，不改 git 全局配置。不要 push、pull、fetch。
+## 开工前读
+
+1. `docs/necro-jockey-demo/requirements.md` 与 `design.md`：冻结计划 v1，数值不重议；`design.md` 是术语权威。
+2. `GLOSSARY.md`：术语与状态名唯一定义，代码、测试、文档、提交信息只用表中写法，作废词不再出现。
+3. `docs/necro-jockey-demo/m2-plan.md`（M2 范围、grill 定案 G-x、测试切面）与 `m2-tickets.md`（T1–T5 ticket）。
+4. `open-questions.md`、`CORRECTIONS.md`。
+
+## 规矩
+
+- 只做当前 ticket 声明的内容与文件；spec 模糊、矛盾或测试结果对不上：写进 `open-questions.md` 并停下，不猜、不调参数。
+- 代码文件不写注释；设计原因满足 ADR 三道门才写 ADR。
+- 被用户或评审纠正的问题，记进 `CORRECTIONS.md`。
+- 技术约束：TypeScript strict + Vite + Canvas 2D + Web Audio；运行时依赖为 0，不新增 npm 包；除同源 `/audio/in-a-heartbeat.mp3` 外不发网络请求。
+- 每个 ticket 的门：`npm test`、`npm run build` 通过；改到 `src/core/game-state.ts`、`src/core/timeline.ts`、`src/record/sector.ts` 或 `src/config.ts` 锁帧常量时，按 `.kiro/skills/verify-lock-frame/SKILL.md` 跑 `npm run verify`。
+
+## Git
+
+- 分支：`exec/necro-jockey-day3`。
+- 提交签名（仓库已配专用 SSH 密钥），邮箱用仓库已设的 noreply，不改 git 配置。
+- 提交信息以 ticket 编号开头，例如 `M2-T1: ...`。
+- 每个 ticket 在自己的 worktree 从 `exec/necro-jockey-day3` 切本地分支做；过完门后 `git fetch` + `git rebase origin/exec/necro-jockey-day3`，再推到 `exec/necro-jockey-day3`，每个 ticket 推一次，不用事先批准。只 rebase 自己未推的提交；push 被拒就再 fetch + rebase 一次，rebase 有冲突才停下问用户。
+- force push 和 merge 到 `main` 之前先告诉用户，得到同意再做。
