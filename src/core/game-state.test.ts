@@ -436,7 +436,7 @@ describe('demo 4-sector, motor, heat & parry state', () => {
     const evBurst = applyDemoRotation(sBurst, framesToRad(0.6), 20);
     expect(evBurst).toHaveLength(1);
     expect(evBurst[0]).toMatchObject({
-      type: 'discharge',
+      type: 'overload',
       baseDamage: 45,
       isCrit: true,
       isRanged: true,
@@ -516,7 +516,7 @@ describe('demo 4-sector, motor, heat & parry state', () => {
       maxHeat: HEAT_MAX_SUPERCONDUCT,
     });
     expect(sSuper.burnoutActive).toBe(false);
-    expect(evSuper.some((e) => e.type === 'discharge')).toBe(true);
+    expect(evSuper.some((e) => e.type === 'overload')).toBe(true);
     expect(sSuper.heatState.heat).toBe(0);
 
     applyDemoRotation(sSuper, framesToRad(-1.8), 30, {

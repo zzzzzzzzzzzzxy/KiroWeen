@@ -35,7 +35,7 @@ interface ActionCounts {
   slash: number;
   saw: number;
   rip: number;
-  discharge: number;
+  overload: number;
   seamArc: number;
   burnout: number;
   whiff: number;
@@ -182,7 +182,7 @@ const actionCounts: ActionCounts = {
   slash: 0,
   saw: 0,
   rip: 0,
-  discharge: 0,
+  overload: 0,
   seamArc: 0,
   burnout: 0,
   whiff: 0,
@@ -256,8 +256,8 @@ function handleActions(events: ActionEvent[], nowMs: number): void {
         shakeUntilMs = Math.max(shakeUntilMs, nowMs + 80);
         break;
       }
-      case 'discharge': {
-        actionCounts.discharge += 1;
+      case 'overload': {
+        actionCounts.overload += 1;
         const label = `${ev.baseDamage} LIGHTNING 过载紫电!`;
         damageNumbers.spawnText(label, '#c084fc', true, nowMs);
         pushRecentText('LIGHTNING');
@@ -344,7 +344,7 @@ if (isDebug && latency) {
           parry: 0,
           deflect: 0,
           shatter: 0,
-          overload: actionCounts.discharge,
+          overload: actionCounts.overload,
           burnout: actionCounts.burnout,
         },
         vfxCounts: {
@@ -358,7 +358,7 @@ if (isDebug && latency) {
           maxStreak: state.hitsNormal + state.hitsCrit,
           parries: actionCounts.parry,
           rips: actionCounts.rip,
-          overloads: actionCounts.discharge,
+          overloads: actionCounts.overload,
           creditShown: false,
           restartUnlocked: false,
         },

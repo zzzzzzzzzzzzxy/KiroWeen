@@ -55,7 +55,7 @@ export type ActionEventType =
   | 'slash'
   | 'saw'
   | 'rip'
-  | 'discharge'
+  | 'overload'
   | 'seam_arc'
   | 'burnout';
 
@@ -490,7 +490,7 @@ function stepDemoRotation(
       s.heatState.heat = 0;
       discharged = true;
       events.push({
-        type: 'discharge',
+        type: 'overload',
         time: tc,
         baseDamage: OVERLOAD_BASE_DAMAGE,
         isCrit: true,
