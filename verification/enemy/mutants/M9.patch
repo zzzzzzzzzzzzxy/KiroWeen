@@ -1,0 +1,16 @@
+diff --git a/src/combat/enemy.ts b/src/combat/enemy.ts
+--- a/src/combat/enemy.ts
++++ b/src/combat/enemy.ts
+@@ -568,9 +568,11 @@ export function applyPlayerActions(
+       if (
+         enemy.phase === 'approaching' ||
+         enemy.phase === 'idle_ready' ||
+-        enemy.phase === 'windup_melee'
++        enemy.phase === 'windup_melee' ||
++        enemy.phase === 'windup_aoe'
+       ) {
+         enterStunned(battle, OVERLOAD_STUN_MS, 1.0);
++        battle.enemy.aoeZone = null;
+       }
+     }
+   }

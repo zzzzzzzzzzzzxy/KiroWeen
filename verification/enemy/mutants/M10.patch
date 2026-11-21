@@ -1,0 +1,12 @@
+diff --git a/src/combat/enemy.ts b/src/combat/enemy.ts
+--- a/src/combat/enemy.ts
++++ b/src/combat/enemy.ts
+@@ -271,7 +271,7 @@ function startVulnerable(battle: BattleState): void {
+   battle.enemy.phase = 'vulnerable';
+   battle.enemy.phaseElapsedMs = 0;
+   battle.enemy.phaseDurationMs = EXECUTIONER_VULNERABLE_MS;
+-  battle.enemy.vulnMult = EXECUTIONER_VULN_MULT;
++  battle.enemy.vulnMult = 1.0;
+   battle.enemy.comboPatternIdx = 0;
+ }
+ 

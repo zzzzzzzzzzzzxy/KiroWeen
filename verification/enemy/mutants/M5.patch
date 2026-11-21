@@ -1,0 +1,11 @@
+diff --git a/src/combat/enemy.ts b/src/combat/enemy.ts
+--- a/src/combat/enemy.ts
++++ b/src/combat/enemy.ts
+@@ -667,7 +667,6 @@ export function tickBattle(
+       if (remMs >= remaining) {
+         remMs -= remaining;
+         advanceHealCooldown(battle, remaining);
+-        enemy.vulnMult = 1.0;
+         battle.meleeCooldownMs = spec.attackIntervalMs;
+         enterIdleReadyOrApproach(battle, zombie.x);
+       } else {

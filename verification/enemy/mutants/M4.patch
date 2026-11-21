@@ -1,0 +1,25 @@
+diff --git a/src/combat/enemy.ts b/src/combat/enemy.ts
+--- a/src/combat/enemy.ts
++++ b/src/combat/enemy.ts
+@@ -439,7 +439,7 @@ export function applyPlayerActions(
+           continue;
+         }
+         startHealCycleIfBroken(battle, shieldBefore);
+-        if (enemy.phase !== 'stunned') {
++        if (true) {
+           enterStunned(battle, SHATTER_STUN_MS, 1.0);
+         }
+         continue;
+@@ -506,11 +506,7 @@ export function applyPlayerActions(
+         continue;
+       }
+ 
+-      if (
+-        enemy.phase === 'approaching' ||
+-        enemy.phase === 'idle_ready' ||
+-        enemy.phase === 'windup_melee'
+-      ) {
++      if (true) {
+         enterStunned(battle, OVERLOAD_STUN_MS, 1.0);
+       }
+     }

@@ -1,0 +1,16 @@
+diff --git a/src/combat/enemy.ts b/src/combat/enemy.ts
+--- a/src/combat/enemy.ts
++++ b/src/combat/enemy.ts
+@@ -464,12 +464,6 @@ export function applyPlayerActions(
+ 
+       if (enemy.phase === 'channel_heal') {
+         enemy.healInterruptAccDmg += hpDamage;
+-        if (enemy.healInterruptAccDmg >= SHIELD_KNIGHT_HEAL_INTERRUPT_DMG) {
+-          feedbacks.push({ type: 'heal_interrupted', reason: 'damage' });
+-          enemy.healInterruptAccDmg = 0;
+-          battle.healCooldownMs = SHIELD_KNIGHT_HEAL_INTERVAL_MS;
+-          enterIdleReadyOrApproach(battle, zombie.x);
+-        }
+       }
+       continue;
+     }

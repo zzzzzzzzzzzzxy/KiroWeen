@@ -1,0 +1,21 @@
+diff --git a/src/combat/enemy.ts b/src/combat/enemy.ts
+--- a/src/combat/enemy.ts
++++ b/src/combat/enemy.ts
+@@ -717,15 +717,8 @@ export function tickBattle(
+             enemy.comboPatternIdx += 1;
+           }
+           battle.meleeCooldownMs = spec.attackIntervalMs;
+-          if (enemy.id === 'executioner') {
+-            enterIdleReadyOrApproach(battle, zombie.x);
+-          } else if (hitDist <= battle.arena.engageDistPx) {
+-            enterIdleReady(battle, zombie.x);
+-          } else {
+-            enemy.phase = 'idle_ready';
+-            enemy.phaseElapsedMs = 0;
+-            enemy.phaseDurationMs = spec.attackIntervalMs;
+-          }
++          enemy.phaseElapsedMs = 0;
++          enemy.phaseDurationMs = spec.windupMs;
+         }
+       } else {
+         enemy.phaseElapsedMs += remMs;

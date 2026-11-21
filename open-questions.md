@@ -41,3 +41,14 @@
   - **A（遵守 G-6 与 §4 第 7 条“不叠加、不刷新”）**：逆向拔刀破盾始终清零白盾并按破盾前 `vulnMult` 扣 `30 × vulnMult` HP；仅当 `enemy.phase !== 'stunned'` 时才进入 `800ms` `stunned`（`vulnMult = 1.0`）；若已在 `stunned`（弹反 1500ms 或紫电 1000ms），则不覆盖、不刷新原有 `stunned` 时长与 `vulnMult`。
   - **B（按 `ops#13` 第 4 条字面覆盖）**：逆向拔刀破盾无论当前是否已在 `stunned`，均按破盾前 `vulnMult` 扣 HP 后强制重置为 `800ms` `stunned`、`vulnMult = 1.0`（需同步在 G-6 / §4 第 7 条与 T5 性质中豁免 `shatter` 覆盖弹反/紫电眩晕）。
 - 状态：已由用户裁定（2026-11-21）：选 A（不叠加、不刷新）。`shatter` 时清零白盾，按破盾前 `vulnMult` 扣 `30 × vulnMult` HP；若当时未在 `stunned` 中，进入 `stunned` 800ms、`vulnMult = 1.0`；若已在 `stunned` 中，保留原有剩余时长与 `vulnMult`，不叠加、不刷新（G-6 / §4 第 7 条）。见 `docs/necro-jockey-demo/m2-plan.md` G-17。
+
+## M2-T5-Q1（T1 `tickBattle` 浮点精度死循环，影响 `src/combat/enemy.ts`）
+- 位置：`src/combat/enemy.ts:601-647`（`tickBattle` 的 `approaching` ↔ `idle_ready` 循环）
+- 问题：在 `verification/enemy/conformance.test.ts` 对 `computeLayout(1280, 720)`（`engageDistPx = 70.34939999999999`）与 `computeLayout(390, 844)`（`engageDistPx = 49.6485`）做真实浮点验证时，`tickBattle` 陷入死循环。原因：
+  1. `approaching` 在 `maxMovePx >= neededPx` 时设置 `enemy.x = zombie.x + battle.arena.engageDistPx` 并切入 `idle_ready`；
+  2. 同一 `tickBattle` 的下一轮 `while (remMs > 0)` 计算 `dist = enemy.x - zombie.x`，在 IEEE 754 下 `(zombie.x + engageDistPx) - zombie.x` 会向上舍入 1 ULP（如 `70.3494 > 70.34939999999999`，多出 `1.42e-14 px`）；
+  3. `idle_ready` 判定 `dist > maxReadyDist`（`penitent`/`shield_knight` 下 `maxReadyDist === battle.arena.engageDistPx`）为真并无时间消耗地切回 `approaching`；`approaching` 算出 `timeUsedMs ≈ 2.37e-13 ms`，把 `enemy.x` 设为完全相同的浮点数并再次切回 `idle_ready`。当 `remMs >= 5000` 时 `remMs - timeUsedMs === remMs` 永不终止；即使在 `dtMs = 16` 帧内也会循环约 $6.75 \times 10^{13}$ 次卡死页面。
+- 可选方案（T5 按规矩不改产品代码 `src/`，待用户裁定或后续修复）：
+  - A：在 `idle_ready` 退回 `approaching` 的判定中加入浮点容差（例如 `dist > maxReadyDist + 1e-9`），且在 `approaching` 到达后保证不因 1 ULP 误差立即回退。
+  - B：在 `approaching` 到达时对 `enemy.x` 向下修正 1 ULP（或仅在 `dist > maxReadyDist` 且超出容差时重新逼近）。
+- 状态：待用户确认修复（初发现于 `16666e2`，在 `82e18fe` 仍复现）。

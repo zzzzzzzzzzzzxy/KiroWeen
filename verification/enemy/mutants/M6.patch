@@ -1,0 +1,23 @@
+diff --git a/src/combat/enemy.ts b/src/combat/enemy.ts
+--- a/src/combat/enemy.ts
++++ b/src/combat/enemy.ts
+@@ -382,9 +382,6 @@ export function applyPlayerActions(
+   zombie: ZombieCombatView,
+   _nowMs: number,
+ ): BattleFeedback[] {
+-  if (battle.outcome !== 'ongoing') {
+-    return [];
+-  }
+ 
+   enforcePushback(battle, zombie.x);
+   if (events.length === 0) {
+@@ -525,9 +522,6 @@ export function tickBattle(
+   zombie: ZombieCombatView,
+   _nowMs: number,
+ ): BattleFeedback[] {
+-  if (battle.outcome !== 'ongoing') {
+-    return [];
+-  }
+ 
+   enforcePushback(battle, zombie.x);
+ 

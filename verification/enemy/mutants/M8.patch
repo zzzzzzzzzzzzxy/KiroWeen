@@ -1,0 +1,14 @@
+diff --git a/src/combat/enemy.ts b/src/combat/enemy.ts
+--- a/src/combat/enemy.ts
++++ b/src/combat/enemy.ts
+@@ -654,6 +654,10 @@ export function tickBattle(
+         enemy.hp + (SHIELD_KNIGHT_HEAL_PER_S * stepMs) / 1000,
+       );
+       battle.meleeCooldownMs = Math.max(0, battle.meleeCooldownMs - stepMs);
++      if (battle.meleeCooldownMs <= 0 && enemy.phaseElapsedMs < enemy.phaseDurationMs) {
++        startWindupMelee(battle);
++        continue;
++      }
+       if (enemy.phaseElapsedMs >= enemy.phaseDurationMs) {
+         enemy.healInterruptAccDmg = 0;
+         battle.healCooldownMs = SHIELD_KNIGHT_HEAL_INTERVAL_MS;
