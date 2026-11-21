@@ -3,6 +3,17 @@ import {
   DEFLECT_DAMAGE,
   ENEMY_MOVE_SPEED_PX_S,
   ENGAGE_DIST_RATIO,
+  EXECUTIONER_AOE_DAMAGE,
+  EXECUTIONER_AOE_HALF_WIDTH_PX,
+  EXECUTIONER_AOE_WINDUP_MS,
+  EXECUTIONER_ATTACK_INTERVAL_MS,
+  EXECUTIONER_MAX_HP,
+  EXECUTIONER_MELEE_COMBO_COUNT,
+  EXECUTIONER_MELEE_DAMAGE,
+  EXECUTIONER_MELEE_WINDUP_MS,
+  EXECUTIONER_SHIELD,
+  EXECUTIONER_VULNERABLE_MS,
+  EXECUTIONER_VULN_MULT,
   MIN_SEPARATION_RATIO,
   OVERLOAD_STUN_MS,
   PARRY_HEAT_REDUCE,
@@ -150,7 +161,7 @@ interface EnemySpec {
   attackIntervalMs: number;
 }
 
-const ENEMY_SPECS: Record<'penitent' | 'shield_knight', EnemySpec> = {
+const ENEMY_SPECS: Record<EnemyId, EnemySpec> = {
   penitent: {
     id: 'penitent',
     name: '教廷苦修者',
@@ -169,13 +180,19 @@ const ENEMY_SPECS: Record<'penitent' | 'shield_knight', EnemySpec> = {
     windupMs: SHIELD_KNIGHT_WINDUP_MS,
     attackIntervalMs: SHIELD_KNIGHT_ATTACK_INTERVAL_MS,
   },
+  executioner: {
+    id: 'executioner',
+    name: '断头台处刑官',
+    maxHp: EXECUTIONER_MAX_HP,
+    maxShield: EXECUTIONER_SHIELD,
+    meleeDamage: EXECUTIONER_MELEE_DAMAGE,
+    windupMs: EXECUTIONER_MELEE_WINDUP_MS,
+    attackIntervalMs: EXECUTIONER_ATTACK_INTERVAL_MS,
+  },
 };
 
 function getEnemySpec(id: EnemyId): EnemySpec {
-  if (id === 'shield_knight') {
-    return ENEMY_SPECS.shield_knight;
-  }
-  return ENEMY_SPECS.penitent;
+  return ENEMY_SPECS[id];
 }
 
 function resolveArena(arena: BattleArena): ResolvedBattleArena {
@@ -197,10 +214,7 @@ function resolveArena(arena: BattleArena): ResolvedBattleArena {
   };
 }
 
-function createEnemy(
-  id: 'penitent' | 'shield_knight',
-  arena: ResolvedBattleArena,
-): EnemyState {
+function createEnemy(id: EnemyId, arena: ResolvedBattleArena): EnemyState {
   const spec = ENEMY_SPECS[id];
   return {
     id: spec.id,
@@ -242,6 +256,25 @@ function startWindupMelee(battle: BattleState): void {
   battle.meleeCooldownMs = spec.attackIntervalMs;
 }
 
+function startWindupAoe(battle: BattleState, zombieX: number): void {
+  battle.enemy.phase = 'windup_aoe';
+  battle.enemy.phaseElapsedMs = 0;
+  battle.enemy.phaseDurationMs = EXECUTIONER_AOE_WINDUP_MS;
+  battle.enemy.vulnMult = 1.0;
+  battle.enemy.aoeZone = {
+    centerX: zombieX,
+    halfWidth: EXECUTIONER_AOE_HALF_WIDTH_PX,
+  };
+}
+
+function startVulnerable(battle: BattleState): void {
+  battle.enemy.phase = 'vulnerable';
+  battle.enemy.phaseElapsedMs = 0;
+  battle.enemy.phaseDurationMs = EXECUTIONER_VULNERABLE_MS;
+  battle.enemy.vulnMult = EXECUTIONER_VULN_MULT;
+  battle.enemy.comboPatternIdx = 0;
+}
+
 function startChannelHeal(battle: BattleState): void {
   battle.enemy.phase = 'channel_heal';
   battle.enemy.phaseElapsedMs = 0;
@@ -268,9 +301,16 @@ function enterApproaching(battle: BattleState): void {
   battle.enemy.phaseDurationMs = 0;
 }
 
-function enterIdleReady(battle: BattleState): void {
+function enterIdleReady(battle: BattleState, zombieX: number): void {
   const spec = getEnemySpec(battle.enemy.id);
   battle.enemy.vulnMult = 1.0;
+  if (
+    battle.enemy.id === 'executioner' &&
+    battle.enemy.comboPatternIdx >= EXECUTIONER_MELEE_COMBO_COUNT
+  ) {
+    startWindupAoe(battle, zombieX);
+    return;
+  }
   if (battle.meleeCooldownMs <= 0) {
     startWindupMelee(battle);
     return;
@@ -288,8 +328,19 @@ function enterIdleReady(battle: BattleState): void {
 }
 
 function enterIdleReadyOrApproach(battle: BattleState, zombieX: number): void {
-  if (battle.enemy.x - zombieX <= battle.arena.engageDistPx) {
-    enterIdleReady(battle);
+  if (
+    battle.enemy.id === 'executioner' &&
+    battle.enemy.comboPatternIdx >= EXECUTIONER_MELEE_COMBO_COUNT
+  ) {
+    startWindupAoe(battle, zombieX);
+    return;
+  }
+  const maxStartDist =
+    battle.enemy.id === 'executioner'
+      ? battle.enemy.attackRangePx
+      : battle.arena.engageDistPx;
+  if (battle.enemy.x - zombieX <= maxStartDist) {
+    enterIdleReady(battle, zombieX);
   } else {
     enterApproaching(battle);
   }
@@ -299,11 +350,19 @@ function handleEnemyDefeated(
   battle: BattleState,
   feedbacks: BattleFeedback[],
 ): void {
+  battle.enemy.aoeZone = null;
   feedbacks.push({ type: 'wave_cleared', wave: battle.wave });
   if (battle.wave === 1) {
     battle.wave = 2;
     battle.enemy = createEnemy('shield_knight', battle.arena);
     battle.meleeCooldownMs = SHIELD_KNIGHT_ATTACK_INTERVAL_MS;
+    battle.healCooldownMs = null;
+    return;
+  }
+  if (battle.wave === 2) {
+    battle.wave = 3;
+    battle.enemy = createEnemy('executioner', battle.arena);
+    battle.meleeCooldownMs = EXECUTIONER_ATTACK_INTERVAL_MS;
     battle.healCooldownMs = null;
     return;
   }
@@ -540,9 +599,16 @@ export function tickBattle(
     const dist = enemy.x - zombie.x;
 
     if (enemy.phase === 'approaching') {
+      if (
+        enemy.id === 'executioner' &&
+        enemy.comboPatternIdx >= EXECUTIONER_MELEE_COMBO_COUNT
+      ) {
+        startWindupAoe(battle, zombie.x);
+        continue;
+      }
       if (dist <= battle.arena.engageDistPx) {
         battle.meleeCooldownMs = spec.attackIntervalMs;
-        enterIdleReady(battle);
+        enterIdleReady(battle, zombie.x);
         continue;
       }
       const neededPx = dist - battle.arena.engageDistPx;
@@ -556,7 +622,7 @@ export function tickBattle(
         remMs = Math.max(0, remMs - timeUsedMs);
         advanceHealCooldown(battle, timeUsedMs);
         battle.meleeCooldownMs = spec.attackIntervalMs;
-        enterIdleReady(battle);
+        enterIdleReady(battle, zombie.x);
       } else {
         enemy.x -= maxMovePx;
         advanceHealCooldown(battle, remMs);
@@ -566,7 +632,18 @@ export function tickBattle(
     }
 
     if (enemy.phase === 'idle_ready') {
-      if (dist > battle.arena.engageDistPx) {
+      if (
+        enemy.id === 'executioner' &&
+        enemy.comboPatternIdx >= EXECUTIONER_MELEE_COMBO_COUNT
+      ) {
+        startWindupAoe(battle, zombie.x);
+        continue;
+      }
+      const maxReadyDist =
+        enemy.id === 'executioner'
+          ? enemy.attackRangePx
+          : battle.arena.engageDistPx;
+      if (dist > maxReadyDist) {
         enterApproaching(battle);
         continue;
       }
@@ -605,15 +682,24 @@ export function tickBattle(
         advanceHealCooldown(battle, remaining);
         const hitDist = enemy.x - zombie.x;
         if (hitDist > enemy.attackRangePx) {
-          battle.meleeCooldownMs = spec.attackIntervalMs;
-          enemy.phase = 'idle_ready';
-          enemy.phaseElapsedMs = 0;
-          enemy.phaseDurationMs = spec.attackIntervalMs;
+          if (enemy.id === 'executioner') {
+            enemy.comboPatternIdx += 1;
+            battle.meleeCooldownMs = spec.attackIntervalMs;
+            enterIdleReadyOrApproach(battle, zombie.x);
+          } else {
+            battle.meleeCooldownMs = spec.attackIntervalMs;
+            enemy.phase = 'idle_ready';
+            enemy.phaseElapsedMs = 0;
+            enemy.phaseDurationMs = spec.attackIntervalMs;
+          }
         } else if (zombie.isParrying) {
           feedbacks.push({
             type: 'perfect_parry',
             heatDelta: -PARRY_HEAT_REDUCE,
           });
+          if (enemy.id === 'executioner') {
+            enemy.comboPatternIdx += 1;
+          }
           enterStunned(battle, PARRY_STUN_MS, PARRY_VULN_MULT);
         } else {
           battle.zombie.hp = Math.max(0, battle.zombie.hp - spec.meleeDamage);
@@ -627,9 +713,14 @@ export function tickBattle(
             feedbacks.push({ type: 'defeat' });
             break;
           }
+          if (enemy.id === 'executioner') {
+            enemy.comboPatternIdx += 1;
+          }
           battle.meleeCooldownMs = spec.attackIntervalMs;
-          if (hitDist <= battle.arena.engageDistPx) {
-            enterIdleReady(battle);
+          if (enemy.id === 'executioner') {
+            enterIdleReadyOrApproach(battle, zombie.x);
+          } else if (hitDist <= battle.arena.engageDistPx) {
+            enterIdleReady(battle, zombie.x);
           } else {
             enemy.phase = 'idle_ready';
             enemy.phaseElapsedMs = 0;
@@ -639,6 +730,54 @@ export function tickBattle(
       } else {
         enemy.phaseElapsedMs += remMs;
         advanceHealCooldown(battle, remMs);
+        remMs = 0;
+      }
+      continue;
+    }
+
+    if (enemy.phase === 'windup_aoe') {
+      const remaining = Math.max(0, enemy.phaseDurationMs - enemy.phaseElapsedMs);
+      if (remMs >= remaining) {
+        remMs -= remaining;
+        const zone = enemy.aoeZone;
+        enemy.aoeZone = null;
+        if (
+          zone !== null &&
+          Math.abs(zombie.x - zone.centerX) <= zone.halfWidth
+        ) {
+          battle.zombie.hp = Math.max(
+            0,
+            battle.zombie.hp - EXECUTIONER_AOE_DAMAGE,
+          );
+          feedbacks.push({
+            type: 'zombie_hit',
+            damage: EXECUTIONER_AOE_DAMAGE,
+            source: 'aoe',
+          });
+          if (battle.zombie.hp <= 0) {
+            battle.outcome = 'defeat';
+            feedbacks.push({ type: 'defeat' });
+            break;
+          }
+        }
+        startVulnerable(battle);
+      } else {
+        enemy.phaseElapsedMs += remMs;
+        remMs = 0;
+      }
+      continue;
+    }
+
+    if (enemy.phase === 'vulnerable') {
+      const remaining = Math.max(0, enemy.phaseDurationMs - enemy.phaseElapsedMs);
+      if (remMs >= remaining) {
+        remMs -= remaining;
+        enemy.vulnMult = 1.0;
+        enemy.comboPatternIdx = 0;
+        battle.meleeCooldownMs = spec.attackIntervalMs;
+        enterIdleReadyOrApproach(battle, zombie.x);
+      } else {
+        enemy.phaseElapsedMs += remMs;
         remMs = 0;
       }
       continue;

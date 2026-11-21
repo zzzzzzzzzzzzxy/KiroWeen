@@ -2,6 +2,15 @@ import { describe, expect, it } from 'vitest';
 import type { ActionEvent } from '../core/game-state';
 import {
   DEFLECT_DAMAGE,
+  EXECUTIONER_AOE_DAMAGE,
+  EXECUTIONER_AOE_HALF_WIDTH_PX,
+  EXECUTIONER_AOE_WINDUP_MS,
+  EXECUTIONER_MAX_HP,
+  EXECUTIONER_MELEE_DAMAGE,
+  EXECUTIONER_MELEE_WINDUP_MS,
+  EXECUTIONER_SHIELD,
+  EXECUTIONER_VULNERABLE_MS,
+  EXECUTIONER_VULN_MULT,
   OVERLOAD_STUN_MS,
   PARRY_HEAT_REDUCE,
   PARRY_STUN_MS,
@@ -296,11 +305,32 @@ describe('combat base & Wave 1 penitent', () => {
 
     bWin.enemy.shield = 0;
     bWin.enemy.hp = 10;
+    const wave2ClearFb = applyPlayerActions(
+      bWin,
+      [makeAction('slash')],
+      { x: 350, isParrying: false },
+      200,
+    );
+    expect(wave2ClearFb).toEqual([
+      {
+        type: 'hit',
+        actionType: 'slash',
+        damage: 12,
+        hpDamage: 10,
+        isCrit: false,
+        isRanged: false,
+      },
+      { type: 'wave_cleared', wave: 2 },
+    ]);
+    expect(bWin.outcome).toBe('ongoing');
+    expect(bWin.wave).toBe(3);
+
+    bWin.enemy.hp = 10;
     const winFb = applyPlayerActions(
       bWin,
       [makeAction('slash'), makeAction('rip')],
       { x: 350, isParrying: false },
-      200,
+      300,
     );
     expect(winFb).toEqual([
       {
@@ -311,7 +341,7 @@ describe('combat base & Wave 1 penitent', () => {
         isCrit: false,
         isRanged: false,
       },
-      { type: 'wave_cleared', wave: 2 },
+      { type: 'wave_cleared', wave: 3 },
       { type: 'victory' },
     ]);
     expect(bWin.outcome).toBe('victory');
@@ -805,5 +835,467 @@ describe('Wave 2 shield_knight', () => {
       3000,
     );
     expect(bMeleeAfterHeal.enemy.phase).toBe('windup_melee');
+  });
+});
+
+function spawnWave3Battle(): BattleState {
+  const b = spawnWave2Battle();
+  b.enemy.shield = 0;
+  b.enemy.hp = 10;
+  applyPlayerActions(b, [makeAction('slash')], { x: 350, isParrying: false }, 200);
+  return b;
+}
+
+describe('Wave 3 executioner', () => {
+  it('18. G-2 defeating shield_knight immediately spawns executioner approaching and preserves zombie HP', () => {
+    const b = spawnWave2Battle();
+    b.zombie.hp = 64;
+    b.enemy.shield = 0;
+    b.enemy.hp = 12;
+    const fb = applyPlayerActions(
+      b,
+      [makeAction('slash')],
+      { x: 350, isParrying: false },
+      200,
+    );
+    expect(fb).toEqual([
+      {
+        type: 'hit',
+        actionType: 'slash',
+        damage: 12,
+        hpDamage: 12,
+        isCrit: false,
+        isRanged: false,
+      },
+      { type: 'wave_cleared', wave: 2 },
+    ]);
+    expect(b.outcome).toBe('ongoing');
+    expect(b.wave).toBe(3);
+    expect(b.zombie.hp).toBe(64);
+    expect(b.enemy).toMatchObject({
+      id: 'executioner',
+      name: '断头台处刑官',
+      hp: EXECUTIONER_MAX_HP,
+      maxHp: EXECUTIONER_MAX_HP,
+      shield: EXECUTIONER_SHIELD,
+      maxShield: EXECUTIONER_SHIELD,
+      x: ARENA.enemySpawnX,
+      phase: 'approaching',
+      vulnMult: 1.0,
+      aoeZone: null,
+      comboPatternIdx: 0,
+    });
+  });
+
+  it('19. R-S2.4 / G-9 executioner runs double 700ms windup_melee -> 1000ms windup_aoe -> 2500ms vulnerable -> next round', () => {
+    const b = spawnWave3Battle();
+    const z = { x: 100, isParrying: false };
+
+    tickBattle(b, 2320, z, 2320);
+    expect(b.enemy.phase).toBe('windup_melee');
+    expect(b.enemy.phaseDurationMs).toBe(EXECUTIONER_MELEE_WINDUP_MS);
+    expect(b.enemy.x).toBeCloseTo(168, 6);
+
+    const hit1 = tickBattle(b, EXECUTIONER_MELEE_WINDUP_MS, z, 3020);
+    expect(hit1).toEqual([
+      { type: 'zombie_hit', damage: EXECUTIONER_MELEE_DAMAGE, source: 'melee' },
+    ]);
+    expect(b.zombie.hp).toBe(ZOMBIE_MAX_HP - EXECUTIONER_MELEE_DAMAGE);
+    expect(b.enemy.phase).toBe('windup_melee');
+    expect(b.enemy.phaseDurationMs).toBe(EXECUTIONER_MELEE_WINDUP_MS);
+
+    const hit2 = tickBattle(b, EXECUTIONER_MELEE_WINDUP_MS, z, 3720);
+    expect(hit2).toEqual([
+      { type: 'zombie_hit', damage: EXECUTIONER_MELEE_DAMAGE, source: 'melee' },
+    ]);
+    expect(b.zombie.hp).toBe(ZOMBIE_MAX_HP - 2 * EXECUTIONER_MELEE_DAMAGE);
+    expect(b.enemy.phase).toBe('windup_aoe');
+    expect(b.enemy.phaseDurationMs).toBe(EXECUTIONER_AOE_WINDUP_MS);
+    expect(b.enemy.aoeZone).toEqual({
+      centerX: 100,
+      halfWidth: EXECUTIONER_AOE_HALF_WIDTH_PX,
+    });
+
+    const aoeHit = tickBattle(b, EXECUTIONER_AOE_WINDUP_MS, z, 4720);
+    expect(aoeHit).toEqual([
+      { type: 'zombie_hit', damage: EXECUTIONER_AOE_DAMAGE, source: 'aoe' },
+    ]);
+    expect(b.zombie.hp).toBe(
+      ZOMBIE_MAX_HP - 2 * EXECUTIONER_MELEE_DAMAGE - EXECUTIONER_AOE_DAMAGE,
+    );
+    expect(b.enemy.aoeZone).toBeNull();
+    expect(b.enemy.phase).toBe('vulnerable');
+    expect(b.enemy.phaseDurationMs).toBe(EXECUTIONER_VULNERABLE_MS);
+    expect(b.enemy.vulnMult).toBe(EXECUTIONER_VULN_MULT);
+
+    const midVuln = tickBattle(b, 1000, z, 5720);
+    expect(midVuln).toEqual([]);
+    expect(b.enemy.phase).toBe('vulnerable');
+    expect(b.enemy.vulnMult).toBe(EXECUTIONER_VULN_MULT);
+
+    const endVuln = tickBattle(b, EXECUTIONER_VULNERABLE_MS - 1000, z, 7220);
+    expect(endVuln).toEqual([]);
+    expect(b.enemy.vulnMult).toBe(1.0);
+    expect(b.enemy.phase).toBe('windup_melee');
+    expect(b.enemy.phaseDurationMs).toBe(EXECUTIONER_MELEE_WINDUP_MS);
+
+    const outOfRangeB = spawnWave3Battle();
+    outOfRangeB.enemy.x = 200;
+    outOfRangeB.enemy.phase = 'vulnerable';
+    outOfRangeB.enemy.phaseDurationMs = EXECUTIONER_VULNERABLE_MS;
+    outOfRangeB.enemy.vulnMult = EXECUTIONER_VULN_MULT;
+    tickBattle(outOfRangeB, EXECUTIONER_VULNERABLE_MS, { x: 100, isParrying: false }, 2500);
+    expect(outOfRangeB.enemy.phase).toBe('approaching');
+    expect(outOfRangeB.enemy.vulnMult).toBe(1.0);
+  });
+
+  it('20. G-9 parrying either hammer stuns 1500ms and resumes at the next step without restarting', () => {
+    const b = spawnWave3Battle();
+    b.enemy.x = 160;
+    const zParry = { x: 100, isParrying: true };
+
+    tickBattle(b, 1, zParry, 1);
+    expect(b.enemy.phase).toBe('windup_melee');
+
+    const parry1 = tickBattle(b, EXECUTIONER_MELEE_WINDUP_MS - 1, zParry, 700);
+    expect(parry1).toEqual([
+      { type: 'perfect_parry', heatDelta: -PARRY_HEAT_REDUCE },
+    ]);
+    expect(b.zombie.hp).toBe(ZOMBIE_MAX_HP);
+    expect(b.enemy.phase).toBe('stunned');
+    expect(b.enemy.phaseDurationMs).toBe(PARRY_STUN_MS);
+    expect(b.enemy.vulnMult).toBe(PARRY_VULN_MULT);
+
+    tickBattle(b, PARRY_STUN_MS, { x: 100, isParrying: false }, 2200);
+    expect(b.enemy.phase).toBe('windup_melee');
+    expect(b.enemy.phaseDurationMs).toBe(EXECUTIONER_MELEE_WINDUP_MS);
+    expect(b.enemy.vulnMult).toBe(1.0);
+
+    const parry2 = tickBattle(b, EXECUTIONER_MELEE_WINDUP_MS, zParry, 2900);
+    expect(parry2).toEqual([
+      { type: 'perfect_parry', heatDelta: -PARRY_HEAT_REDUCE },
+    ]);
+    expect(b.zombie.hp).toBe(ZOMBIE_MAX_HP);
+    expect(b.enemy.phase).toBe('stunned');
+    expect(b.enemy.phaseDurationMs).toBe(PARRY_STUN_MS);
+    expect(b.enemy.vulnMult).toBe(PARRY_VULN_MULT);
+
+    tickBattle(b, PARRY_STUN_MS, { x: 10, isParrying: false }, 4400);
+    expect(b.enemy.phase).toBe('windup_aoe');
+    expect(b.enemy.aoeZone).toEqual({
+      centerX: 10,
+      halfWidth: EXECUTIONER_AOE_HALF_WIDTH_PX,
+    });
+  });
+
+  it('21. G-10 red circle ignores parry, locks centerX, hits exact boundary <= halfWidth, and misses outside', () => {
+    const bInsideParry = spawnWave3Battle();
+    bInsideParry.enemy.x = 160;
+    tickBattle(bInsideParry, 1, { x: 100, isParrying: true }, 1);
+    tickBattle(bInsideParry, EXECUTIONER_MELEE_WINDUP_MS - 1, { x: 100, isParrying: true }, 700);
+    tickBattle(bInsideParry, PARRY_STUN_MS, { x: 100, isParrying: true }, 2200);
+    tickBattle(bInsideParry, EXECUTIONER_MELEE_WINDUP_MS, { x: 100, isParrying: true }, 2900);
+    tickBattle(bInsideParry, PARRY_STUN_MS, { x: 100, isParrying: true }, 4400);
+    expect(bInsideParry.enemy.phase).toBe('windup_aoe');
+
+    const parryAoeFb = tickBattle(
+      bInsideParry,
+      EXECUTIONER_AOE_WINDUP_MS,
+      { x: 100, isParrying: true },
+      5400,
+    );
+    expect(parryAoeFb).toEqual([
+      { type: 'zombie_hit', damage: EXECUTIONER_AOE_DAMAGE, source: 'aoe' },
+    ]);
+    expect(bInsideParry.zombie.hp).toBe(ZOMBIE_MAX_HP - EXECUTIONER_AOE_DAMAGE);
+    expect(bInsideParry.enemy.phase).toBe('vulnerable');
+
+    const bBackOut = spawnWave3Battle();
+    bBackOut.enemy.x = 200;
+    bBackOut.enemy.phase = 'idle_ready';
+    bBackOut.enemy.comboPatternIdx = 2;
+    tickBattle(bBackOut, 1, { x: 120, isParrying: false }, 1);
+    expect(bBackOut.enemy.phase).toBe('windup_aoe');
+    expect(bBackOut.enemy.aoeZone).toEqual({
+      centerX: 120,
+      halfWidth: EXECUTIONER_AOE_HALF_WIDTH_PX,
+    });
+
+    const dodgeFb = tickBattle(
+      bBackOut,
+      EXECUTIONER_AOE_WINDUP_MS - 1,
+      { x: 120 - EXECUTIONER_AOE_HALF_WIDTH_PX - 1, isParrying: false },
+      1000,
+    );
+    expect(dodgeFb).toEqual([]);
+    expect(bBackOut.zombie.hp).toBe(ZOMBIE_MAX_HP);
+    expect(bBackOut.enemy.aoeZone).toBeNull();
+    expect(bBackOut.enemy.phase).toBe('vulnerable');
+
+    const bLeftEdge = spawnWave3Battle();
+    bLeftEdge.enemy.x = 200;
+    bLeftEdge.enemy.phase = 'idle_ready';
+    bLeftEdge.enemy.comboPatternIdx = 2;
+    tickBattle(bLeftEdge, 1, { x: 120, isParrying: false }, 1);
+    const leftEdgeFb = tickBattle(
+      bLeftEdge,
+      EXECUTIONER_AOE_WINDUP_MS - 1,
+      { x: 120 - EXECUTIONER_AOE_HALF_WIDTH_PX, isParrying: false },
+      1000,
+    );
+    expect(leftEdgeFb).toEqual([
+      { type: 'zombie_hit', damage: EXECUTIONER_AOE_DAMAGE, source: 'aoe' },
+    ]);
+    expect(bLeftEdge.zombie.hp).toBe(ZOMBIE_MAX_HP - EXECUTIONER_AOE_DAMAGE);
+
+    const bRightEdge = spawnWave3Battle();
+    bRightEdge.enemy.x = 250;
+    bRightEdge.enemy.phase = 'idle_ready';
+    bRightEdge.enemy.comboPatternIdx = 2;
+    tickBattle(bRightEdge, 1, { x: 120, isParrying: false }, 1);
+    const rightEdgeFb = tickBattle(
+      bRightEdge,
+      EXECUTIONER_AOE_WINDUP_MS - 1,
+      { x: 120 + EXECUTIONER_AOE_HALF_WIDTH_PX, isParrying: false },
+      1000,
+    );
+    expect(rightEdgeFb).toEqual([
+      { type: 'zombie_hit', damage: EXECUTIONER_AOE_DAMAGE, source: 'aoe' },
+    ]);
+    expect(bRightEdge.zombie.hp).toBe(ZOMBIE_MAX_HP - EXECUTIONER_AOE_DAMAGE);
+  });
+
+  it('22. G-6 overload during windup_aoe or vulnerable deals damage without changing phase, and vulnerable uses 1.25x vulnMult', () => {
+    const b = spawnWave3Battle();
+    b.enemy.x = 200;
+    b.enemy.phase = 'idle_ready';
+    b.enemy.comboPatternIdx = 2;
+    tickBattle(b, 1, { x: 120, isParrying: false }, 1);
+    expect(b.enemy.phase).toBe('windup_aoe');
+
+    const aoeOverloadFb = applyPlayerActions(
+      b,
+      [makeAction('overload')],
+      { x: 20, isParrying: false },
+      200,
+    );
+    expect(aoeOverloadFb).toEqual([
+      {
+        type: 'hit',
+        actionType: 'overload',
+        damage: 45,
+        hpDamage: 45,
+        isCrit: true,
+        isRanged: true,
+      },
+    ]);
+    expect(b.enemy.hp).toBe(EXECUTIONER_MAX_HP - 45);
+    expect(b.enemy.phase).toBe('windup_aoe');
+    expect(b.enemy.aoeZone).toEqual({
+      centerX: 120,
+      halfWidth: EXECUTIONER_AOE_HALF_WIDTH_PX,
+    });
+
+    const aoeDetonateFb = tickBattle(
+      b,
+      EXECUTIONER_AOE_WINDUP_MS - 1,
+      { x: 120, isParrying: false },
+      1000,
+    );
+    expect(aoeDetonateFb).toEqual([
+      { type: 'zombie_hit', damage: EXECUTIONER_AOE_DAMAGE, source: 'aoe' },
+    ]);
+    expect(b.enemy.phase).toBe('vulnerable');
+    expect(b.enemy.vulnMult).toBe(EXECUTIONER_VULN_MULT);
+
+    tickBattle(b, 500, { x: 140, isParrying: false }, 1500);
+    const vulnHitsFb = applyPlayerActions(
+      b,
+      [makeAction('slash'), makeAction('saw'), makeAction('rip'), makeAction('overload')],
+      { x: 140, isParrying: false },
+      1500,
+    );
+    expect(vulnHitsFb).toEqual([
+      {
+        type: 'hit',
+        actionType: 'slash',
+        damage: 15,
+        hpDamage: 15,
+        isCrit: false,
+        isRanged: false,
+      },
+      {
+        type: 'hit',
+        actionType: 'saw',
+        damage: 7.5,
+        hpDamage: 7.5,
+        isCrit: false,
+        isRanged: false,
+      },
+      {
+        type: 'hit',
+        actionType: 'rip',
+        damage: 37.5,
+        hpDamage: 37.5,
+        isCrit: true,
+        isRanged: false,
+      },
+      {
+        type: 'hit',
+        actionType: 'overload',
+        damage: 56.25,
+        hpDamage: 56.25,
+        isCrit: true,
+        isRanged: true,
+      },
+    ]);
+    expect(b.enemy.phase).toBe('vulnerable');
+    expect(b.enemy.phaseElapsedMs).toBe(500);
+    expect(b.enemy.vulnMult).toBe(EXECUTIONER_VULN_MULT);
+    expect(b.enemy.hp).toBeCloseTo(EXECUTIONER_MAX_HP - 45 - 116.25, 6);
+  });
+
+  it('23. G-11 defeating executioner emits wave_cleared(3) and victory and freezes BattleState', () => {
+    const b = spawnWave3Battle();
+    b.enemy.x = 200;
+    b.enemy.phase = 'idle_ready';
+    b.enemy.comboPatternIdx = 2;
+    tickBattle(b, 1, { x: 130, isParrying: false }, 1);
+    expect(b.enemy.aoeZone).not.toBeNull();
+
+    b.enemy.hp = 20;
+    const winFb = applyPlayerActions(
+      b,
+      [makeAction('rip')],
+      { x: 130, isParrying: false },
+      50,
+    );
+    expect(winFb).toEqual([
+      {
+        type: 'hit',
+        actionType: 'rip',
+        damage: 30,
+        hpDamage: 20,
+        isCrit: true,
+        isRanged: false,
+      },
+      { type: 'wave_cleared', wave: 3 },
+      { type: 'victory' },
+    ]);
+    expect(b.outcome).toBe('victory');
+    expect(b.enemy.hp).toBe(0);
+    expect(b.enemy.aoeZone).toBeNull();
+    expect(tickBattle(b, 2000, { x: 130, isParrying: false }, 2050)).toEqual([]);
+    expect(applyPlayerActions(b, [makeAction('overload')], { x: 130, isParrying: false }, 2100)).toEqual([]);
+  });
+
+  it('24. full 3-wave run from Wave 1 through Wave 3 to victory and another full run to defeat', () => {
+    const bWin = createBattle(ARENA);
+    let now = 0;
+
+    tickBattle(bWin, 3000, { x: 200, isParrying: false }, (now += 3000));
+    expect(bWin.wave).toBe(1);
+    expect(bWin.enemy.x).toBeLessThanOrEqual(200 + ARENA.attackRangePx);
+
+    while (bWin.wave === 1 && bWin.outcome === 'ongoing') {
+      applyPlayerActions(
+        bWin,
+        [makeAction('rip', now), makeAction('overload', now)],
+        { x: bWin.enemy.x - 50, isParrying: false },
+        now,
+      );
+      tickBattle(bWin, 100, { x: bWin.enemy.x - 50, isParrying: false }, (now += 100));
+    }
+    expect(bWin.wave).toBe(2);
+    expect(bWin.enemy.id).toBe('shield_knight');
+    expect(bWin.zombie.hp).toBe(ZOMBIE_MAX_HP);
+
+    tickBattle(bWin, 3000, { x: 200, isParrying: false }, (now += 3000));
+    const shatterFb = applyPlayerActions(
+      bWin,
+      [makeAction('rip', now)],
+      { x: bWin.enemy.x - 50, isParrying: false },
+      now,
+    );
+    expect(shatterFb[0]).toMatchObject({ type: 'shatter' });
+    expect(bWin.enemy.shield).toBe(0);
+
+    while (bWin.wave === 2 && bWin.outcome === 'ongoing') {
+      applyPlayerActions(
+        bWin,
+        [makeAction('rip', now), makeAction('slash', now)],
+        { x: bWin.enemy.x - 50, isParrying: false },
+        now,
+      );
+      if (bWin.wave === 2) {
+        tickBattle(bWin, 100, { x: bWin.enemy.x - 50, isParrying: false }, (now += 100));
+      }
+    }
+    expect(bWin.wave).toBe(3);
+    expect(bWin.enemy.id).toBe('executioner');
+    expect(bWin.enemy.phase).toBe('approaching');
+
+    tickBattle(bWin, 2320, { x: 100, isParrying: false }, (now += 2320));
+    expect(bWin.enemy.phase).toBe('windup_melee');
+
+    tickBattle(bWin, EXECUTIONER_MELEE_WINDUP_MS, { x: 100, isParrying: true }, (now += 700));
+    expect(bWin.enemy.phase).toBe('stunned');
+    tickBattle(bWin, PARRY_STUN_MS, { x: 100, isParrying: false }, (now += 1500));
+    expect(bWin.enemy.phase).toBe('windup_melee');
+    tickBattle(bWin, EXECUTIONER_MELEE_WINDUP_MS, { x: 100, isParrying: true }, (now += 700));
+    expect(bWin.enemy.phase).toBe('stunned');
+    tickBattle(bWin, PARRY_STUN_MS, { x: 100, isParrying: false }, (now += 1500));
+    expect(bWin.enemy.phase).toBe('windup_aoe');
+    tickBattle(bWin, EXECUTIONER_AOE_WINDUP_MS, { x: 20, isParrying: false }, (now += 1000));
+    expect(bWin.enemy.phase).toBe('vulnerable');
+    expect(bWin.zombie.hp).toBe(ZOMBIE_MAX_HP);
+
+    let lastFb: ReturnType<typeof applyPlayerActions> = [];
+    while (bWin.outcome === 'ongoing') {
+      lastFb = applyPlayerActions(
+        bWin,
+        [makeAction('rip', now), makeAction('overload', now)],
+        { x: bWin.enemy.x - 50, isParrying: false },
+        now,
+      );
+      if (bWin.outcome === 'ongoing') {
+        tickBattle(bWin, 50, { x: bWin.enemy.x - 50, isParrying: false }, (now += 50));
+      }
+    }
+    expect(bWin.outcome).toBe('victory');
+    expect(lastFb).toContainEqual({ type: 'wave_cleared', wave: 3 });
+    expect(lastFb).toContainEqual({ type: 'victory' });
+
+    const bLose = createBattle(ARENA);
+    let loseNow = 0;
+    tickBattle(bLose, 3000, { x: 200, isParrying: false }, (loseNow += 3000));
+    while (bLose.wave === 1) {
+      applyPlayerActions(
+        bLose,
+        [makeAction('overload', loseNow)],
+        { x: 200, isParrying: false },
+        loseNow,
+      );
+    }
+    expect(bLose.wave).toBe(2);
+    tickBattle(bLose, 3000, { x: 200, isParrying: false }, (loseNow += 3000));
+    while (bLose.wave === 2) {
+      applyPlayerActions(
+        bLose,
+        [makeAction('overload', loseNow)],
+        { x: 200, isParrying: false },
+        loseNow,
+      );
+    }
+    expect(bLose.wave).toBe(3);
+
+    tickBattle(bLose, 2320, { x: 100, isParrying: false }, (loseNow += 2320));
+    let guard = 0;
+    while (bLose.outcome === 'ongoing' && guard < 20) {
+      tickBattle(bLose, 1000, { x: 100, isParrying: false }, (loseNow += 1000));
+      guard += 1;
+    }
+    expect(bLose.outcome).toBe('defeat');
+    expect(bLose.zombie.hp).toBe(0);
   });
 });
