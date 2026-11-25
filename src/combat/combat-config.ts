@@ -41,3 +41,11 @@ export const PARRY_VULN_MULT = 1.5;
 export const PARRY_HEAT_REDUCE = 0.30;
 
 export const OVERLOAD_STUN_MS = 1000;
+
+export const SPLICE_CHOICE_COUNT = 3;
+export const SPLICE_HEAL_HP = 30;
+export const SPLICE_RIP_DAMAGE_MULT = 2.0;
+export const SPLICE_RIP_HEAL_HP = 12;
+export const SPLICE_BACKSTEP_MULT = 1.8;
+export const SPLICE_MAX_HEAT = 1.2;
+export const SPLICE_HIGH_HEAT_DAMAGE_MULT = 1.5;

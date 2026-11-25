@@ -5,6 +5,7 @@ import {
   EXECUTIONER_AOE_DAMAGE,
   EXECUTIONER_AOE_HALF_WIDTH_PX,
   EXECUTIONER_AOE_WINDUP_MS,
+  EXECUTIONER_ATTACK_INTERVAL_MS,
   EXECUTIONER_MAX_HP,
   EXECUTIONER_MELEE_DAMAGE,
   EXECUTIONER_MELEE_WINDUP_MS,
@@ -31,12 +32,15 @@ import {
 } from './combat-config';
 import {
   applyPlayerActions,
+  chooseSplice,
   createBattle,
+  isDrafting,
   resizeBattle,
   tickBattle,
   type BattleArena,
   type BattleState,
 } from './enemy';
+import { SPLICE_IDS, type SpliceId } from './roguelike';
 
 const ARENA: BattleArena = {
   attackRangePx: 80,
@@ -45,6 +49,12 @@ const ARENA: BattleArena = {
   minSeparationPx: 44,
   moveSpeedPxPerS: 100,
 };
+
+function pickFirstChoice(b: BattleState): SpliceId {
+  const id = b.draftChoices[0];
+  chooseSplice(b, id);
+  return id;
+}
 
 function makeAction(
   type: ActionEvent['type'],
@@ -301,6 +311,9 @@ describe('combat base & Wave 1 penitent', () => {
       { type: 'wave_cleared', wave: 1 },
     ]);
     expect(bWin.outcome).toBe('ongoing');
+    expect(bWin.wave).toBe(1);
+    expect(isDrafting(bWin)).toBe(true);
+    pickFirstChoice(bWin);
     expect(bWin.wave).toBe(2);
 
     bWin.enemy.shield = 0;
@@ -323,6 +336,9 @@ describe('combat base & Wave 1 penitent', () => {
       { type: 'wave_cleared', wave: 2 },
     ]);
     expect(bWin.outcome).toBe('ongoing');
+    expect(bWin.wave).toBe(2);
+    expect(isDrafting(bWin)).toBe(true);
+    pickFirstChoice(bWin);
     expect(bWin.wave).toBe(3);
 
     bWin.enemy.hp = 10;
@@ -410,11 +426,12 @@ function spawnWave2Battle(): BattleState {
   const b = createBattle(ARENA);
   b.enemy.hp = 10;
   applyPlayerActions(b, [makeAction('slash')], { x: 350, isParrying: false }, 100);
+  pickFirstChoice(b);
   return b;
 }
 
 describe('Wave 2 shield_knight', () => {
-  it('11. G-2 defeating penitent immediately spawns shield_knight approaching and preserves zombie HP', () => {
+  it('11. G-18 defeating penitent enters drafting; chooseSplice spawns shield_knight approaching and heals zombie 30 HP', () => {
     const b = createBattle(ARENA);
     b.zombie.hp = 55;
     b.enemy.hp = 12;
@@ -436,8 +453,13 @@ describe('Wave 2 shield_knight', () => {
       { type: 'wave_cleared', wave: 1 },
     ]);
     expect(b.outcome).toBe('ongoing');
-    expect(b.wave).toBe(2);
+    expect(b.wave).toBe(1);
+    expect(b.enemy.hp).toBe(0);
+    expect(isDrafting(b)).toBe(true);
     expect(b.zombie.hp).toBe(55);
+    pickFirstChoice(b);
+    expect(b.wave).toBe(2);
+    expect(b.zombie.hp).toBe(85);
     expect(b.enemy).toMatchObject({
       id: 'shield_knight',
       name: '圣银重盾卫',
@@ -843,11 +865,12 @@ function spawnWave3Battle(): BattleState {
   b.enemy.shield = 0;
   b.enemy.hp = 10;
   applyPlayerActions(b, [makeAction('slash')], { x: 350, isParrying: false }, 200);
+  pickFirstChoice(b);
   return b;
 }
 
 describe('Wave 3 executioner', () => {
-  it('18. G-2 defeating shield_knight immediately spawns executioner approaching and preserves zombie HP', () => {
+  it('18. G-18 defeating shield_knight enters drafting; chooseSplice spawns executioner approaching and heals zombie 30 HP', () => {
     const b = spawnWave2Battle();
     b.zombie.hp = 64;
     b.enemy.shield = 0;
@@ -870,8 +893,13 @@ describe('Wave 3 executioner', () => {
       { type: 'wave_cleared', wave: 2 },
     ]);
     expect(b.outcome).toBe('ongoing');
-    expect(b.wave).toBe(3);
+    expect(b.wave).toBe(2);
+    expect(b.enemy.hp).toBe(0);
+    expect(isDrafting(b)).toBe(true);
     expect(b.zombie.hp).toBe(64);
+    pickFirstChoice(b);
+    expect(b.wave).toBe(3);
+    expect(b.zombie.hp).toBe(94);
     expect(b.enemy).toMatchObject({
       id: 'executioner',
       name: '断头台处刑官',
@@ -1197,7 +1225,7 @@ describe('Wave 3 executioner', () => {
     expect(bWin.wave).toBe(1);
     expect(bWin.enemy.x).toBeLessThanOrEqual(200 + ARENA.attackRangePx);
 
-    while (bWin.wave === 1 && bWin.outcome === 'ongoing') {
+    while (!isDrafting(bWin) && bWin.outcome === 'ongoing') {
       applyPlayerActions(
         bWin,
         [makeAction('rip', now), makeAction('overload', now)],
@@ -1206,6 +1234,10 @@ describe('Wave 3 executioner', () => {
       );
       tickBattle(bWin, 100, { x: bWin.enemy.x - 50, isParrying: false }, (now += 100));
     }
+    expect(bWin.wave).toBe(1);
+    expect(bWin.draftChoices).toHaveLength(3);
+    pickFirstChoice(bWin);
+    expect(bWin.equipped).toHaveLength(1);
     expect(bWin.wave).toBe(2);
     expect(bWin.enemy.id).toBe('shield_knight');
     expect(bWin.zombie.hp).toBe(ZOMBIE_MAX_HP);
@@ -1220,17 +1252,21 @@ describe('Wave 3 executioner', () => {
     expect(shatterFb[0]).toMatchObject({ type: 'shatter' });
     expect(bWin.enemy.shield).toBe(0);
 
-    while (bWin.wave === 2 && bWin.outcome === 'ongoing') {
+    while (!isDrafting(bWin) && bWin.outcome === 'ongoing') {
       applyPlayerActions(
         bWin,
         [makeAction('rip', now), makeAction('slash', now)],
         { x: bWin.enemy.x - 50, isParrying: false },
         now,
       );
-      if (bWin.wave === 2) {
+      if (!isDrafting(bWin)) {
         tickBattle(bWin, 100, { x: bWin.enemy.x - 50, isParrying: false }, (now += 100));
       }
     }
+    expect(bWin.wave).toBe(2);
+    expect(bWin.draftChoices).toHaveLength(3);
+    pickFirstChoice(bWin);
+    expect(bWin.equipped).toHaveLength(2);
     expect(bWin.wave).toBe(3);
     expect(bWin.enemy.id).toBe('executioner');
     expect(bWin.enemy.phase).toBe('approaching');
@@ -1269,7 +1305,7 @@ describe('Wave 3 executioner', () => {
     const bLose = createBattle(ARENA);
     let loseNow = 0;
     tickBattle(bLose, 3000, { x: 200, isParrying: false }, (loseNow += 3000));
-    while (bLose.wave === 1) {
+    while (!isDrafting(bLose)) {
       applyPlayerActions(
         bLose,
         [makeAction('overload', loseNow)],
@@ -1277,9 +1313,10 @@ describe('Wave 3 executioner', () => {
         loseNow,
       );
     }
+    pickFirstChoice(bLose);
     expect(bLose.wave).toBe(2);
     tickBattle(bLose, 3000, { x: 200, isParrying: false }, (loseNow += 3000));
-    while (bLose.wave === 2) {
+    while (!isDrafting(bLose)) {
       applyPlayerActions(
         bLose,
         [makeAction('overload', loseNow)],
@@ -1287,6 +1324,7 @@ describe('Wave 3 executioner', () => {
         loseNow,
       );
     }
+    pickFirstChoice(bLose);
     expect(bLose.wave).toBe(3);
 
     tickBattle(bLose, 2320, { x: 100, isParrying: false }, (loseNow += 2320));
@@ -1297,5 +1335,219 @@ describe('Wave 3 executioner', () => {
     }
     expect(bLose.outcome).toBe('defeat');
     expect(bLose.zombie.hp).toBe(0);
+  });
+});
+
+function fixedRng(values: readonly number[]): () => number {
+  let i = 0;
+  return () => {
+    const v = values[Math.min(i, values.length - 1)];
+    i += 1;
+    return v;
+  };
+}
+
+function killWave1(b: BattleState): void {
+  b.enemy.hp = 10;
+  applyPlayerActions(b, [makeAction('slash')], { x: 350, isParrying: false }, 100);
+}
+
+function killWave2(b: BattleState): void {
+  b.enemy.shield = 0;
+  b.enemy.hp = 10;
+  applyPlayerActions(b, [makeAction('slash')], { x: 350, isParrying: false }, 200);
+}
+
+describe('M3 drafting pause and chooseSplice', () => {
+  it('25. createBattle starts with no equipped splices, no draft choices, and no dodgeCritReady', () => {
+    const b = createBattle(ARENA);
+    expect(b.equipped).toEqual([]);
+    expect(b.draftChoices).toEqual([]);
+    expect(b.dodgeCritReady).toBe(false);
+    expect(isDrafting(b)).toBe(false);
+  });
+
+  it('26. G-18 Wave 1 HP 0 emits wave_cleared, keeps the defeated enemy, and offers 3 distinct choices', () => {
+    const b = createBattle(ARENA, fixedRng([0]));
+    b.enemy.hp = 12;
+    const fb = applyPlayerActions(b, [makeAction('slash')], { x: 350, isParrying: false }, 100);
+    expect(fb).toEqual([
+      {
+        type: 'hit',
+        actionType: 'slash',
+        damage: 12,
+        hpDamage: 12,
+        isCrit: false,
+        isRanged: false,
+      },
+      { type: 'wave_cleared', wave: 1 },
+    ]);
+    expect(b.outcome).toBe('ongoing');
+    expect(b.wave).toBe(1);
+    expect(b.enemy).toMatchObject({ id: 'penitent', hp: 0 });
+    expect(isDrafting(b)).toBe(true);
+    expect(b.draftChoices).toEqual(['double_edge_saw', 'barbed_soul_hook', 'seam_arc_splice']);
+    expect(new Set(b.draftChoices).size).toBe(3);
+  });
+
+  it('27. G-18 Wave 2 HP 0 by deflect enters drafting with choices that exclude the equipped splice', () => {
+    const b = createBattle(ARENA, fixedRng([0]));
+    killWave1(b);
+    chooseSplice(b, 'barbed_soul_hook');
+    expect(b.wave).toBe(2);
+    b.enemy.hp = 1;
+    const fb = applyPlayerActions(b, [makeAction('slash')], { x: 350, isParrying: false }, 200);
+    expect(fb).toEqual([
+      { type: 'deflect', actionType: 'slash', damage: DEFLECT_DAMAGE },
+      { type: 'wave_cleared', wave: 2 },
+    ]);
+    expect(b.wave).toBe(2);
+    expect(b.enemy).toMatchObject({ id: 'shield_knight', hp: 0 });
+    expect(b.draftChoices).toEqual(['double_edge_saw', 'seam_arc_splice', 'recoil_spring_boots']);
+    expect(b.draftChoices).not.toContain('barbed_soul_hook');
+  });
+
+  it('28. G-18 events after the killing hit in the same applyPlayerActions hit nothing', () => {
+    const b = createBattle(ARENA);
+    b.enemy.hp = 12;
+    const fb = applyPlayerActions(
+      b,
+      [makeAction('slash'), makeAction('slash'), makeAction('rip'), makeAction('overload')],
+      { x: 350, isParrying: false },
+      100,
+    );
+    expect(fb.map((f) => f.type)).toEqual(['hit', 'wave_cleared']);
+    expect(b.enemy.hp).toBe(0);
+    expect(b.enemy.phase).toBe('approaching');
+    expect(b.draftChoices).toHaveLength(3);
+  });
+
+  it('29. G-18 Wave 3 HP 0 still ends in victory without drafting', () => {
+    const b = spawnWave3Battle();
+    b.enemy.hp = 10;
+    const fb = applyPlayerActions(b, [makeAction('slash')], { x: 350, isParrying: false }, 300);
+    expect(fb.map((f) => f.type)).toEqual(['hit', 'wave_cleared', 'victory']);
+    expect(b.outcome).toBe('victory');
+    expect(b.draftChoices).toEqual([]);
+    expect(isDrafting(b)).toBe(false);
+  });
+
+  it('30. G-18 applyPlayerActions and tickBattle leave BattleState unchanged while drafting', () => {
+    const b = createBattle(ARENA);
+    killWave1(b);
+    const before = structuredClone(b);
+
+    const nearZombie = { x: 390, isParrying: true };
+    expect(applyPlayerActions(b, [makeAction('slash'), makeAction('overload')], nearZombie, 500)).toEqual([]);
+    expect(b).toEqual(before);
+    expect(applyPlayerActions(b, [], nearZombie, 500)).toEqual([]);
+    expect(b).toEqual(before);
+    expect(tickBattle(b, 5000, nearZombie, 5500)).toEqual([]);
+    expect(b).toEqual(before);
+    expect(tickBattle(b, 5000, { x: 100, isParrying: false }, 10500)).toEqual([]);
+    expect(b).toEqual(before);
+  });
+
+  it('31. G-18 time left in the tick after a drafting kill is not consumed by the next enemy', () => {
+    const b = createBattle(ARENA);
+    killWave1(b);
+    const before = structuredClone(b);
+    tickBattle(b, 16, { x: 100, isParrying: false }, 116);
+    expect(b).toEqual(before);
+    expect(b.enemy.x).toBe(before.enemy.x);
+    expect(b.meleeCooldownMs).toBe(before.meleeCooldownMs);
+  });
+
+  it('32. chooseSplice equips the choice, clears candidates, heals min(100, hp + 30), and spawns the next enemy approaching', () => {
+    const b = createBattle(ARENA, fixedRng([0]));
+    b.zombie.hp = 55;
+    killWave1(b);
+    const picked = b.draftChoices[1];
+    expect(chooseSplice(b, picked)).toEqual([]);
+    expect(b.equipped).toEqual([picked]);
+    expect(b.draftChoices).toEqual([]);
+    expect(isDrafting(b)).toBe(false);
+    expect(b.zombie.hp).toBe(85);
+    expect(b.wave).toBe(2);
+    expect(b.enemy).toMatchObject({
+      id: 'shield_knight',
+      hp: SHIELD_KNIGHT_MAX_HP,
+      shield: SHIELD_KNIGHT_SHIELD,
+      x: ARENA.enemySpawnX,
+      phase: 'approaching',
+    });
+    expect(b.meleeCooldownMs).toBe(SHIELD_KNIGHT_ATTACK_INTERVAL_MS);
+    expect(b.healCooldownMs).toBeNull();
+
+    const full = createBattle(ARENA);
+    full.zombie.hp = 90;
+    killWave1(full);
+    chooseSplice(full, full.draftChoices[0]);
+    expect(full.zombie.hp).toBe(ZOMBIE_MAX_HP);
+  });
+
+  it('33. chooseSplice after Wave 2 equips a second distinct splice and spawns the executioner', () => {
+    const b = createBattle(ARENA, fixedRng([0]));
+    killWave1(b);
+    const first = b.draftChoices[0];
+    chooseSplice(b, first);
+    killWave2(b);
+    expect(b.draftChoices).toHaveLength(3);
+    expect(b.draftChoices).not.toContain(first);
+    const second = b.draftChoices[2];
+    chooseSplice(b, second);
+    expect(b.equipped).toEqual([first, second]);
+    expect(b.wave).toBe(3);
+    expect(b.enemy).toMatchObject({
+      id: 'executioner',
+      x: ARENA.enemySpawnX,
+      phase: 'approaching',
+    });
+    expect(b.meleeCooldownMs).toBe(EXECUTIONER_ATTACK_INTERVAL_MS);
+  });
+
+  it('34. chooseSplice ignores calls while not drafting, ids outside the choices, repeats, and finished battles', () => {
+    const idle = createBattle(ARENA);
+    const idleBefore = structuredClone(idle);
+    expect(chooseSplice(idle, 'double_edge_saw')).toEqual([]);
+    expect(idle).toEqual(idleBefore);
+
+    const b = createBattle(ARENA, fixedRng([0]));
+    killWave1(b);
+    const outside = SPLICE_IDS.find((id) => !b.draftChoices.includes(id)) as SpliceId;
+    const before = structuredClone(b);
+    expect(chooseSplice(b, outside)).toEqual([]);
+    expect(b).toEqual(before);
+
+    chooseSplice(b, b.draftChoices[0]);
+    const afterPick = structuredClone(b);
+    expect(chooseSplice(b, 'double_edge_saw')).toEqual([]);
+    expect(b).toEqual(afterPick);
+
+    const won = spawnWave3Battle();
+    won.enemy.hp = 10;
+    applyPlayerActions(won, [makeAction('slash')], { x: 350, isParrying: false }, 300);
+    const wonBefore = structuredClone(won);
+    expect(chooseSplice(won, 'double_edge_saw')).toEqual([]);
+    expect(won).toEqual(wonBefore);
+  });
+
+  it('35. dodgeCritReady is cleared when drafting starts', () => {
+    const b = createBattle(ARENA);
+    b.dodgeCritReady = true;
+    killWave1(b);
+    expect(b.dodgeCritReady).toBe(false);
+  });
+
+  it('36. a fixed rng sequence reproduces the same draft choices and a different sequence gives different ones', () => {
+    const a = createBattle(ARENA, fixedRng([0.99]));
+    const c = createBattle(ARENA, fixedRng([0.99]));
+    const d = createBattle(ARENA, fixedRng([0]));
+    killWave1(a);
+    killWave1(c);
+    killWave1(d);
+    expect(a.draftChoices).toEqual(['superconduct_oil', 'double_edge_saw', 'barbed_soul_hook']);
+    expect(c.draftChoices).toEqual(a.draftChoices);
+    expect(d.draftChoices).not.toEqual(a.draftChoices);
   });
 });

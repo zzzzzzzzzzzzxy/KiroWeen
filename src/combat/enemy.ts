@@ -34,8 +34,10 @@ import {
   SHIELD_KNIGHT_MELEE_DAMAGE,
   SHIELD_KNIGHT_SHIELD,
   SHIELD_KNIGHT_WINDUP_MS,
+  SPLICE_HEAL_HP,
   ZOMBIE_MAX_HP,
 } from './combat-config';
+import { drawSpliceChoices, type SpliceId } from './roguelike';
 
 export type EnemyId = 'penitent' | 'shield_knight' | 'executioner';
 
@@ -102,6 +104,9 @@ export interface BattleState {
   arena: ResolvedBattleArena;
   meleeCooldownMs: number;
   healCooldownMs: number | null;
+  equipped: SpliceId[];
+  draftChoices: SpliceId[];
+  dodgeCritReady: boolean;
 }
 
 export type BattleFeedback =
@@ -348,12 +353,31 @@ function enterIdleReadyOrApproach(battle: BattleState, zombieX: number): void {
   }
 }
 
+const battleRngs = new WeakMap<BattleState, () => number>();
+
+export function isDrafting(battle: BattleState): boolean {
+  return battle.draftChoices.length > 0;
+}
+
 function handleEnemyDefeated(
   battle: BattleState,
   feedbacks: BattleFeedback[],
 ): void {
   battle.enemy.aoeZone = null;
   feedbacks.push({ type: 'wave_cleared', wave: battle.wave });
+  if (battle.wave === 3) {
+    battle.outcome = 'victory';
+    feedbacks.push({ type: 'victory' });
+    return;
+  }
+  battle.dodgeCritReady = false;
+  battle.draftChoices = drawSpliceChoices(
+    battle.equipped,
+    battleRngs.get(battle) ?? Math.random,
+  );
+}
+
+function spawnNextEnemy(battle: BattleState): void {
   if (battle.wave === 1) {
     battle.wave = 2;
     battle.enemy = createEnemy('shield_knight', battle.arena);
@@ -361,15 +385,10 @@ function handleEnemyDefeated(
     battle.healCooldownMs = null;
     return;
   }
-  if (battle.wave === 2) {
-    battle.wave = 3;
-    battle.enemy = createEnemy('executioner', battle.arena);
-    battle.meleeCooldownMs = EXECUTIONER_ATTACK_INTERVAL_MS;
-    battle.healCooldownMs = null;
-    return;
-  }
-  battle.outcome = 'victory';
-  feedbacks.push({ type: 'victory' });
+  battle.wave = 3;
+  battle.enemy = createEnemy('executioner', battle.arena);
+  battle.meleeCooldownMs = EXECUTIONER_ATTACK_INTERVAL_MS;
+  battle.healCooldownMs = null;
 }
 
 function startHealCycleIfBroken(
@@ -386,9 +405,12 @@ function startHealCycleIfBroken(
   }
 }
 
-export function createBattle(arena: BattleArena): BattleState {
+export function createBattle(
+  arena: BattleArena,
+  rng: () => number = Math.random,
+): BattleState {
   const resolved = resolveArena(arena);
-  return {
+  const battle: BattleState = {
     wave: 1,
     zombie: {
       hp: ZOMBIE_MAX_HP,
@@ -399,7 +421,29 @@ export function createBattle(arena: BattleArena): BattleState {
     arena: resolved,
     meleeCooldownMs: PENITENT_ATTACK_INTERVAL_MS,
     healCooldownMs: null,
+    equipped: [],
+    draftChoices: [],
+    dodgeCritReady: false,
   };
+  battleRngs.set(battle, rng);
+  return battle;
+}
+
+export function chooseSplice(
+  battle: BattleState,
+  spliceId: SpliceId,
+): BattleFeedback[] {
+  if (battle.outcome !== 'ongoing' || !battle.draftChoices.includes(spliceId)) {
+    return [];
+  }
+  battle.equipped.push(spliceId);
+  battle.draftChoices = [];
+  battle.zombie.hp = Math.min(
+    battle.zombie.maxHp,
+    battle.zombie.hp + SPLICE_HEAL_HP,
+  );
+  spawnNextEnemy(battle);
+  return [];
 }
 
 export function resizeBattle(
@@ -443,7 +487,7 @@ export function applyPlayerActions(
   zombie: ZombieCombatView,
   _nowMs: number,
 ): BattleFeedback[] {
-  if (battle.outcome !== 'ongoing') {
+  if (battle.outcome !== 'ongoing' || isDrafting(battle)) {
     return [];
   }
 
@@ -455,7 +499,7 @@ export function applyPlayerActions(
   const feedbacks: BattleFeedback[] = [];
 
   for (let i = 0; i < events.length; i++) {
-    if (battle.outcome !== 'ongoing') {
+    if (battle.outcome !== 'ongoing' || isDrafting(battle)) {
       break;
     }
     const enemy = battle.enemy;
@@ -586,7 +630,7 @@ export function tickBattle(
   zombie: ZombieCombatView,
   _nowMs: number,
 ): BattleFeedback[] {
-  if (battle.outcome !== 'ongoing') {
+  if (battle.outcome !== 'ongoing' || isDrafting(battle)) {
     return [];
   }
 
@@ -595,7 +639,7 @@ export function tickBattle(
   const feedbacks: BattleFeedback[] = [];
   let remMs = Math.max(0, dtMs);
 
-  while (remMs > 0 && battle.outcome === 'ongoing') {
+  while (remMs > 0 && battle.outcome === 'ongoing' && !isDrafting(battle)) {
     const enemy = battle.enemy;
     const spec = getEnemySpec(enemy.id);
     const dist = enemy.x - zombie.x;

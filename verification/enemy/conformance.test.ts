@@ -31,7 +31,9 @@ import {
 } from '../../src/combat/combat-config';
 import {
   applyPlayerActions,
+  chooseSplice,
   createBattle,
+  isDrafting,
   tickBattle,
   type BattleArena,
   type BattleState,
@@ -58,6 +60,12 @@ function makeAction(type: ActionEvent['type'], time: number): ActionEvent {
   };
 }
 
+function clearDraft(b: BattleState): void {
+  expect(isDrafting(b)).toBe(true);
+  expect(b.draftChoices).toHaveLength(3);
+  chooseSplice(b, b.draftChoices[0]);
+}
+
 function cloneBattle(b: BattleState): BattleState {
   return {
     wave: b.wave,
@@ -70,6 +78,9 @@ function cloneBattle(b: BattleState): BattleState {
     arena: { ...b.arena },
     meleeCooldownMs: b.meleeCooldownMs,
     healCooldownMs: b.healCooldownMs,
+    equipped: [...b.equipped],
+    draftChoices: [...b.draftChoices],
+    dodgeCritReady: b.dodgeCritReady,
   };
 }
 
@@ -171,6 +182,7 @@ describe('enemy FSM conformance: model-trace replay', () => {
       },
       { type: 'wave_cleared', wave: 1 },
     ]);
+    clearDraft(b);
     expect(b.wave).toBe(2);
     expect(b.outcome).toBe('ongoing');
     expect(b.enemy.id).toBe('shield_knight');
@@ -191,6 +203,7 @@ describe('enemy FSM conformance: model-trace replay', () => {
       },
       { type: 'wave_cleared', wave: 2 },
     ]);
+    clearDraft(b);
     expect(b.wave).toBe(3);
     expect(b.outcome).toBe('ongoing');
     expect(b.enemy.id).toBe('executioner');
@@ -230,6 +243,7 @@ describe('enemy FSM conformance: model-trace replay', () => {
     const b = createBattle(arena);
     b.enemy.hp = 10;
     applyPlayerActions(b, [makeAction('overload', 100)], { x: 332, isParrying: false }, 100);
+    clearDraft(b);
     expect(b.wave).toBe(2);
     expect(b.enemy.id).toBe('shield_knight');
 
@@ -321,9 +335,11 @@ describe('enemy FSM conformance: model-trace replay', () => {
     const b = createBattle(arena);
     b.enemy.hp = 10;
     applyPlayerActions(b, [makeAction('overload', 100)], { x: 332, isParrying: false }, 100);
+    clearDraft(b);
     b.enemy.hp = 10;
     b.enemy.shield = 0;
     applyPlayerActions(b, [makeAction('overload', 200)], { x: 332, isParrying: false }, 200);
+    clearDraft(b);
     expect(b.wave).toBe(3);
     expect(b.enemy.id).toBe('executioner');
 
@@ -442,6 +458,7 @@ describe('enemy FSM conformance: model-trace replay', () => {
 
     b.enemy.hp = 10;
     applyPlayerActions(b, [makeAction('overload', 8100)], { x: 20, isParrying: false }, 8100);
+    clearDraft(b);
     expect(b.wave).toBe(2);
     applyPlayerActions(
       b,
@@ -498,6 +515,9 @@ describe('enemy FSM conformance: randomized sessions', () => {
       let nowMs = 0;
 
       for (let op = 0; op < OPS && violations.length < 5; op++) {
+        if (isDrafting(b)) {
+          chooseSplice(b, b.draftChoices[Math.floor(rnd() * b.draftChoices.length)]);
+        }
         const roll = rnd();
 
         if (roll < 0.3) {
@@ -531,6 +551,7 @@ describe('enemy FSM conformance: randomized sessions', () => {
               prev.enemy.phase === 'stunned' &&
               b.outcome === 'ongoing' &&
               b.wave === prev.wave &&
+              !isDrafting(b) &&
               (b.enemy.phase !== prev.enemy.phase ||
                 b.enemy.phaseElapsedMs !== prev.enemy.phaseElapsedMs ||
                 b.enemy.phaseDurationMs !== prev.enemy.phaseDurationMs ||
@@ -542,6 +563,7 @@ describe('enemy FSM conformance: randomized sessions', () => {
               prev.enemy.phase === 'channel_heal' &&
               b.outcome === 'ongoing' &&
               b.wave === prev.wave &&
+              !isDrafting(b) &&
               events.length === 1 &&
               events[0].type === 'overload' &&
               b.enemy.phase === 'channel_heal'
@@ -552,6 +574,7 @@ describe('enemy FSM conformance: randomized sessions', () => {
               prev.enemy.phase === 'windup_aoe' &&
               b.outcome === 'ongoing' &&
               b.wave === prev.wave &&
+              !isDrafting(b) &&
               (b.enemy.phase !== 'windup_aoe' || b.enemy.aoeZone === null)
             ) {
               violations.push(`seed ${seed} op ${op}: windup_aoe cancelled by player action`);
