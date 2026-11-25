@@ -49,3 +49,6 @@ export const SPLICE_RIP_HEAL_HP = 12;
 export const SPLICE_BACKSTEP_MULT = 1.8;
 export const SPLICE_MAX_HEAT = 1.2;
 export const SPLICE_HIGH_HEAT_DAMAGE_MULT = 1.5;
+export const SPLICE_HIGH_HEAT_THRESHOLD = 0.5;
+export const SPLICE_DODGE_CRIT_MULT = 3;
+export const SPLICE_PARRY_SET_HEAT = 0.85;

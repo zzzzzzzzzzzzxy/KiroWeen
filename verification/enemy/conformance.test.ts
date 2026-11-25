@@ -38,6 +38,7 @@ import {
   type BattleArena,
   type BattleState,
 } from '../../src/combat/enemy';
+import { type SpliceId } from '../../src/combat/roguelike';
 import type { ActionEvent } from '../../src/core/game-state';
 import { computeLayout } from '../../src/render/layout';
 
@@ -63,7 +64,11 @@ function makeAction(type: ActionEvent['type'], time: number): ActionEvent {
 function clearDraft(b: BattleState): void {
   expect(isDrafting(b)).toBe(true);
   expect(b.draftChoices).toHaveLength(3);
-  chooseSplice(b, b.draftChoices[0]);
+  const neutral = b.draftChoices.find(
+    (c) => c === 'double_edge_saw' || c === 'seam_arc_splice',
+  );
+  expect(neutral).toBeDefined();
+  chooseSplice(b, neutral as SpliceId);
 }
 
 function cloneBattle(b: BattleState): BattleState {
@@ -94,7 +99,7 @@ describe('enemy FSM conformance: model-trace replay', () => {
   };
 
   it('replays TLA+ trace: Wave 1 approaching -> windup_melee -> defeat -> frozen', () => {
-    const b = createBattle(arena);
+    const b = createBattle(arena, () => 0);
     const z = { x: 100, isParrying: false };
 
     tickBattle(b, 2320, z, 2320);
@@ -136,7 +141,7 @@ describe('enemy FSM conformance: model-trace replay', () => {
   });
 
   it('replays TLA+ trace: Wave 1 parry -> overload non-stack -> Wave 2 -> Wave 3 victory -> frozen', () => {
-    const b = createBattle(arena);
+    const b = createBattle(arena, () => 0);
     const z = { x: 332, isParrying: true };
 
     tickBattle(b, PENITENT_ATTACK_INTERVAL_MS, z, 3500);
@@ -240,7 +245,7 @@ describe('enemy FSM conformance: model-trace replay', () => {
   });
 
   it('replays TLA+ trace: Wave 2 deflect, shatter, G-17 non-stack, channel_heal interrupt & non-overlap', () => {
-    const b = createBattle(arena);
+    const b = createBattle(arena, () => 0);
     b.enemy.hp = 10;
     applyPlayerActions(b, [makeAction('overload', 100)], { x: 332, isParrying: false }, 100);
     clearDraft(b);
@@ -332,7 +337,7 @@ describe('enemy FSM conformance: model-trace replay', () => {
   });
 
   it('replays TLA+ trace: Wave 3 executioner 2-hit combo parry -> AoE unparryable & overload-proof -> vulnerable 1.25x', () => {
-    const b = createBattle(arena);
+    const b = createBattle(arena, () => 0);
     b.enemy.hp = 10;
     applyPlayerActions(b, [makeAction('overload', 100)], { x: 332, isParrying: false }, 100);
     clearDraft(b);
@@ -431,14 +436,14 @@ describe('enemy FSM conformance: model-trace replay', () => {
   });
 
   it('replays TLA+ trace: windup_melee dodge out of range & overload cancel on channel_heal', () => {
-    const b = createBattle(arena);
+    const b = createBattle(arena, () => 0);
     b.enemy.x = 200;
 
     tickBattle(b, PENITENT_ATTACK_INTERVAL_MS, { x: 140, isParrying: false }, 3500);
     expect(b.enemy.phase).toBe('windup_melee');
 
     const dodgeFb = tickBattle(b, PENITENT_WINDUP_MS, { x: 110, isParrying: true }, 4300);
-    expect(dodgeFb).toEqual([]);
+    expect(dodgeFb).toEqual([{ type: 'dodge' }]);
     expect(b.zombie.hp).toBe(ZOMBIE_MAX_HP);
     expect(b.enemy.phase).toBe('idle_ready');
 
@@ -500,13 +505,17 @@ describe('enemy FSM conformance: randomized sessions', () => {
 
     for (let seed = 1; seed <= SEEDS && violations.length < 5; seed++) {
       const rnd = mulberry32(seed);
-      const b = createBattle({
-        attackRangePx: 80,
-        enemySpawnX: 400,
-        engageDistPx: 68,
-        minSeparationPx: 44,
-        moveSpeedPxPerS: 100,
-      });
+      const battleRnd = mulberry32(seed + 100000);
+      const b = createBattle(
+        {
+          attackRangePx: 80,
+          enemySpawnX: 400,
+          engageDistPx: 68,
+          minSeparationPx: 44,
+          moveSpeedPxPerS: 100,
+        },
+        battleRnd,
+      );
 
       let zx = 100;
       const xMin = 40;

@@ -21,8 +21,10 @@ import {
   PENITENT_MELEE_DAMAGE,
   PENITENT_WINDUP_MS,
   SHATTER_STUN_MS,
+  SPLICE_PARRY_SET_HEAT,
   SHIELD_KNIGHT_ATTACK_INTERVAL_MS,
   SHIELD_KNIGHT_HEAL_DURATION_MS,
+  SHIELD_KNIGHT_HEAL_INTERRUPT_DMG,
   SHIELD_KNIGHT_HEAL_INTERVAL_MS,
   SHIELD_KNIGHT_MAX_HP,
   SHIELD_KNIGHT_MELEE_DAMAGE,
@@ -50,8 +52,16 @@ const ARENA: BattleArena = {
   moveSpeedPxPerS: 100,
 };
 
+const COMBAT_NEUTRAL_SPLICES: readonly SpliceId[] = [
+  'double_edge_saw',
+  'seam_arc_splice',
+];
+
 function pickFirstChoice(b: BattleState): SpliceId {
-  const id = b.draftChoices[0];
+  const id = b.draftChoices.find((c) => COMBAT_NEUTRAL_SPLICES.includes(c));
+  if (id === undefined) {
+    throw new Error(`no combat-neutral splice in ${b.draftChoices.join(',')}`);
+  }
   chooseSplice(b, id);
   return id;
 }
@@ -80,7 +90,7 @@ function makeAction(
 
 describe('combat base & Wave 1 penitent', () => {
   it('1. createBattle initializes Wave 1 penitent and zombie HP 100', () => {
-    const b = createBattle(ARENA);
+    const b = createBattle(ARENA, fixedRng([0]));
     expect(b.wave).toBe(1);
     expect(b.outcome).toBe('ongoing');
     expect(b.zombie).toEqual({ hp: ZOMBIE_MAX_HP, maxHp: ZOMBIE_MAX_HP });
@@ -100,7 +110,7 @@ describe('combat base & Wave 1 penitent', () => {
   });
 
   it('2. melee actions whiff outside attackRangePx and hit at <= attackRangePx', () => {
-    const b = createBattle(ARENA);
+    const b = createBattle(ARENA, fixedRng([0]));
     const outZombie = { x: 319, isParrying: false };
     const whiffs = applyPlayerActions(
       b,
@@ -152,7 +162,7 @@ describe('combat base & Wave 1 penitent', () => {
   });
 
   it('3. overload hits at any range, paralyzes 1000ms (cancelling windup), and does not stack on stunned', () => {
-    const b = createBattle(ARENA);
+    const b = createBattle(ARENA, fixedRng([0]));
     const farZombie = { x: 50, isParrying: false };
     const fb = applyPlayerActions(b, [makeAction('overload')], farZombie, 100);
     expect(fb).toEqual([
@@ -170,7 +180,7 @@ describe('combat base & Wave 1 penitent', () => {
     expect(b.enemy.phaseDurationMs).toBe(OVERLOAD_STUN_MS);
     expect(b.enemy.vulnMult).toBe(1.0);
 
-    const b2 = createBattle(ARENA);
+    const b2 = createBattle(ARENA, fixedRng([0]));
     b2.enemy.x = 200;
     const z2 = { x: 140, isParrying: false };
     tickBattle(b2, PENITENT_ATTACK_INTERVAL_MS + 100, z2, 3600);
@@ -190,7 +200,7 @@ describe('combat base & Wave 1 penitent', () => {
   });
 
   it('4. penitent approaches to engageDistPx, winds up 800ms every 3.5s, and deals 15 unparried damage', () => {
-    const b = createBattle(ARENA);
+    const b = createBattle(ARENA, fixedRng([0]));
     const z = { x: 100, isParrying: false };
 
     tickBattle(b, 1000, z, 1000);
@@ -214,7 +224,7 @@ describe('combat base & Wave 1 penitent', () => {
   });
 
   it('5. perfect parry negates damage, stuns 1500ms at 1.5x vulnMult, and overload during parry stun does not overwrite it', () => {
-    const b = createBattle(ARENA);
+    const b = createBattle(ARENA, fixedRng([0]));
     b.enemy.x = 160;
     const z = { x: 100, isParrying: true };
 
@@ -250,7 +260,7 @@ describe('combat base & Wave 1 penitent', () => {
   });
 
   it('6. walking out of attackRangePx before windup ends dodges cleanly even if parrying', () => {
-    const b = createBattle(ARENA);
+    const b = createBattle(ARENA, fixedRng([0]));
     b.enemy.x = 160;
     tickBattle(b, PENITENT_ATTACK_INTERVAL_MS, { x: 100, isParrying: false }, 3500);
     expect(b.enemy.phase).toBe('windup_melee');
@@ -259,7 +269,7 @@ describe('combat base & Wave 1 penitent', () => {
     expect(b.enemy.x).toBe(160);
 
     const dodgeFb = tickBattle(b, 400, { x: 70, isParrying: true }, 4300);
-    expect(dodgeFb).toEqual([]);
+    expect(dodgeFb).toEqual([{ type: 'dodge' }]);
     expect(b.zombie.hp).toBe(ZOMBIE_MAX_HP);
     expect(b.enemy.phase).toBe('idle_ready');
 
@@ -268,7 +278,7 @@ describe('combat base & Wave 1 penitent', () => {
   });
 
   it('7. G-12 pushback keeps enemy right of zombie without interrupting windup', () => {
-    const b = createBattle(ARENA);
+    const b = createBattle(ARENA, fixedRng([0]));
     b.enemy.x = 160;
     tickBattle(b, PENITENT_ATTACK_INTERVAL_MS, { x: 100, isParrying: false }, 3500);
     expect(b.enemy.phase).toBe('windup_melee');
@@ -283,7 +293,7 @@ describe('combat base & Wave 1 penitent', () => {
       { type: 'zombie_hit', damage: PENITENT_MELEE_DAMAGE, source: 'melee' },
     ]);
 
-    const bCap = createBattle(ARENA);
+    const bCap = createBattle(ARENA, fixedRng([0]));
     bCap.enemy.x = 390;
     tickBattle(bCap, 16, { x: 370, isParrying: false }, 16);
     expect(bCap.enemy.x).toBe(400);
@@ -291,7 +301,7 @@ describe('combat base & Wave 1 penitent', () => {
   });
 
   it('8. victory and defeat freeze BattleState against further actions and ticks', () => {
-    const bWin = createBattle(ARENA);
+    const bWin = createBattle(ARENA, fixedRng([0]));
     bWin.enemy.hp = 10;
     const wave1ClearFb = applyPlayerActions(
       bWin,
@@ -367,7 +377,7 @@ describe('combat base & Wave 1 penitent', () => {
       applyPlayerActions(bWin, [makeAction('overload')], { x: 350, isParrying: false }, 1200),
     ).toEqual([]);
 
-    const bLose = createBattle(ARENA);
+    const bLose = createBattle(ARENA, fixedRng([0]));
     bLose.enemy.x = 160;
     const z = { x: 100, isParrying: false };
     let t = 0;
@@ -409,8 +419,8 @@ describe('combat base & Wave 1 penitent', () => {
     expect(b.enemy.x).toBeGreaterThan(100);
   });
 
-  it('10. seam_arc and burnout events produce no combat damage in M2', () => {
-    const b = createBattle(ARENA);
+  it('10. seam_arc and burnout events produce no combat damage when seam_arc_splice is not equipped', () => {
+    const b = createBattle(ARENA, fixedRng([0]));
     const fb = applyPlayerActions(
       b,
       [makeAction('seam_arc'), makeAction('burnout')],
@@ -423,7 +433,7 @@ describe('combat base & Wave 1 penitent', () => {
 });
 
 function spawnWave2Battle(): BattleState {
-  const b = createBattle(ARENA);
+  const b = createBattle(ARENA, fixedRng([0]));
   b.enemy.hp = 10;
   applyPlayerActions(b, [makeAction('slash')], { x: 350, isParrying: false }, 100);
   pickFirstChoice(b);
@@ -432,7 +442,7 @@ function spawnWave2Battle(): BattleState {
 
 describe('Wave 2 shield_knight', () => {
   it('11. G-18 defeating penitent enters drafting; chooseSplice spawns shield_knight approaching and heals zombie 30 HP', () => {
-    const b = createBattle(ARENA);
+    const b = createBattle(ARENA, fixedRng([0]));
     b.zombie.hp = 55;
     b.enemy.hp = 12;
     const fb = applyPlayerActions(
@@ -1055,7 +1065,7 @@ describe('Wave 3 executioner', () => {
       { x: 120 - EXECUTIONER_AOE_HALF_WIDTH_PX - 1, isParrying: false },
       1000,
     );
-    expect(dodgeFb).toEqual([]);
+    expect(dodgeFb).toEqual([{ type: 'dodge' }]);
     expect(bBackOut.zombie.hp).toBe(ZOMBIE_MAX_HP);
     expect(bBackOut.enemy.aoeZone).toBeNull();
     expect(bBackOut.enemy.phase).toBe('vulnerable');
@@ -1218,7 +1228,7 @@ describe('Wave 3 executioner', () => {
   });
 
   it('24. full 3-wave run from Wave 1 through Wave 3 to victory and another full run to defeat', () => {
-    const bWin = createBattle(ARENA);
+    const bWin = createBattle(ARENA, fixedRng([0]));
     let now = 0;
 
     tickBattle(bWin, 3000, { x: 200, isParrying: false }, (now += 3000));
@@ -1302,7 +1312,7 @@ describe('Wave 3 executioner', () => {
     expect(lastFb).toContainEqual({ type: 'wave_cleared', wave: 3 });
     expect(lastFb).toContainEqual({ type: 'victory' });
 
-    const bLose = createBattle(ARENA);
+    const bLose = createBattle(ARENA, fixedRng([0]));
     let loseNow = 0;
     tickBattle(bLose, 3000, { x: 200, isParrying: false }, (loseNow += 3000));
     while (!isDrafting(bLose)) {
@@ -1360,7 +1370,7 @@ function killWave2(b: BattleState): void {
 
 describe('M3 drafting pause and chooseSplice', () => {
   it('25. createBattle starts with no equipped splices, no draft choices, and no dodgeCritReady', () => {
-    const b = createBattle(ARENA);
+    const b = createBattle(ARENA, fixedRng([0]));
     expect(b.equipped).toEqual([]);
     expect(b.draftChoices).toEqual([]);
     expect(b.dodgeCritReady).toBe(false);
@@ -1408,7 +1418,7 @@ describe('M3 drafting pause and chooseSplice', () => {
   });
 
   it('28. G-18 events after the killing hit in the same applyPlayerActions hit nothing', () => {
-    const b = createBattle(ARENA);
+    const b = createBattle(ARENA, fixedRng([0]));
     b.enemy.hp = 12;
     const fb = applyPlayerActions(
       b,
@@ -1433,7 +1443,7 @@ describe('M3 drafting pause and chooseSplice', () => {
   });
 
   it('30. G-18 applyPlayerActions and tickBattle leave BattleState unchanged while drafting', () => {
-    const b = createBattle(ARENA);
+    const b = createBattle(ARENA, fixedRng([0]));
     killWave1(b);
     const before = structuredClone(b);
 
@@ -1449,7 +1459,7 @@ describe('M3 drafting pause and chooseSplice', () => {
   });
 
   it('31. G-18 time left in the tick after a drafting kill is not consumed by the next enemy', () => {
-    const b = createBattle(ARENA);
+    const b = createBattle(ARENA, fixedRng([0]));
     killWave1(b);
     const before = structuredClone(b);
     tickBattle(b, 16, { x: 100, isParrying: false }, 116);
@@ -1479,7 +1489,7 @@ describe('M3 drafting pause and chooseSplice', () => {
     expect(b.meleeCooldownMs).toBe(SHIELD_KNIGHT_ATTACK_INTERVAL_MS);
     expect(b.healCooldownMs).toBeNull();
 
-    const full = createBattle(ARENA);
+    const full = createBattle(ARENA, fixedRng([0]));
     full.zombie.hp = 90;
     killWave1(full);
     chooseSplice(full, full.draftChoices[0]);
@@ -1507,7 +1517,7 @@ describe('M3 drafting pause and chooseSplice', () => {
   });
 
   it('34. chooseSplice ignores calls while not drafting, ids outside the choices, repeats, and finished battles', () => {
-    const idle = createBattle(ARENA);
+    const idle = createBattle(ARENA, fixedRng([0]));
     const idleBefore = structuredClone(idle);
     expect(chooseSplice(idle, 'double_edge_saw')).toEqual([]);
     expect(idle).toEqual(idleBefore);
@@ -1533,7 +1543,7 @@ describe('M3 drafting pause and chooseSplice', () => {
   });
 
   it('35. dodgeCritReady is cleared when drafting starts', () => {
-    const b = createBattle(ARENA);
+    const b = createBattle(ARENA, fixedRng([0]));
     b.dodgeCritReady = true;
     killWave1(b);
     expect(b.dodgeCritReady).toBe(false);
@@ -1549,5 +1559,528 @@ describe('M3 drafting pause and chooseSplice', () => {
     expect(a.draftChoices).toEqual(['superconduct_oil', 'double_edge_saw', 'barbed_soul_hook']);
     expect(c.draftChoices).toEqual(a.draftChoices);
     expect(d.draftChoices).not.toEqual(a.draftChoices);
+  });
+});
+
+const NEAR = { x: 350, isParrying: false };
+
+function equip(b: BattleState, ...ids: SpliceId[]): BattleState {
+  b.equipped = ids;
+  return b;
+}
+
+function stunTarget(b: BattleState, vulnMult: number): void {
+  b.enemy.phase = 'stunned';
+  b.enemy.phaseElapsedMs = 0;
+  b.enemy.phaseDurationMs = PARRY_STUN_MS;
+  b.enemy.vulnMult = vulnMult;
+}
+
+function windupWave1(...ids: SpliceId[]): BattleState {
+  const b = equip(createBattle(ARENA, fixedRng([0])), ...ids);
+  b.enemy.x = 160;
+  tickBattle(b, PENITENT_ATTACK_INTERVAL_MS, { x: 100, isParrying: false }, 3500);
+  expect(b.enemy.phase).toBe('windup_melee');
+  expect(b.enemy.windupStartedInRange).toBe(true);
+  return b;
+}
+
+function windupWave2(...ids: SpliceId[]): BattleState {
+  const b = equip(spawnWave2Battle(), ...ids);
+  b.enemy.x = 160;
+  tickBattle(b, SHIELD_KNIGHT_ATTACK_INTERVAL_MS, { x: 100, isParrying: false }, 3500);
+  expect(b.enemy.phase).toBe('windup_melee');
+  return b;
+}
+
+function windupWave3(...ids: SpliceId[]): BattleState {
+  const b = equip(spawnWave3Battle(), ...ids);
+  b.enemy.x = 160;
+  tickBattle(b, 1, { x: 100, isParrying: false }, 1);
+  expect(b.enemy.phase).toBe('windup_melee');
+  return b;
+}
+
+function aoeWave3(...ids: SpliceId[]): BattleState {
+  const b = equip(spawnWave3Battle(), ...ids);
+  b.enemy.x = 200;
+  b.enemy.phase = 'idle_ready';
+  b.enemy.comboPatternIdx = 2;
+  tickBattle(b, 1, { x: 120, isParrying: false }, 1);
+  expect(b.enemy.phase).toBe('windup_aoe');
+  return b;
+}
+
+describe('M3-T2 G-21 damage multipliers and soul hook heal', () => {
+  it('37. barbed_soul_hook doubles rip damage and heals 12 HP per rip, capped at 100; slash, saw and whiff do not heal', () => {
+    const b = equip(createBattle(ARENA, fixedRng([0])), 'barbed_soul_hook');
+    b.zombie.hp = 50;
+    const fb = applyPlayerActions(b, [makeAction('rip')], NEAR, 100);
+    expect(fb).toEqual([
+      { type: 'hit', actionType: 'rip', damage: 60, hpDamage: 60, isCrit: true, isRanged: false },
+    ]);
+    expect(b.enemy.hp).toBe(PENITENT_MAX_HP - 60);
+    expect(b.zombie.hp).toBe(62);
+
+    const fb2 = applyPlayerActions(b, [makeAction('slash'), makeAction('saw')], NEAR, 200);
+    expect(fb2.map((f) => f.type)).toEqual(['hit', 'hit']);
+    expect(b.zombie.hp).toBe(62);
+
+    const fb3 = applyPlayerActions(b, [makeAction('rip')], { x: 10, isParrying: false }, 300);
+    expect(fb3).toEqual([{ type: 'whiff', actionType: 'rip' }]);
+    expect(b.zombie.hp).toBe(62);
+
+    b.zombie.hp = 95;
+    applyPlayerActions(b, [makeAction('rip')], NEAR, 400);
+    expect(b.zombie.hp).toBe(ZOMBIE_MAX_HP);
+  });
+
+  it('38. barbed_soul_hook heals on the shatter rip and on a killing rip', () => {
+    const b = equip(spawnWave2Battle(), 'barbed_soul_hook');
+    b.zombie.hp = 50;
+    const fb = applyPlayerActions(b, [makeAction('rip')], NEAR, 100);
+    expect(fb).toEqual([{ type: 'shatter', damage: 60, hpDamage: 60 }]);
+    expect(b.enemy.hp).toBe(SHIELD_KNIGHT_MAX_HP - 60);
+    expect(b.enemy.shield).toBe(0);
+    expect(b.zombie.hp).toBe(62);
+
+    const k = equip(createBattle(ARENA, fixedRng([0])), 'barbed_soul_hook');
+    k.zombie.hp = 50;
+    k.enemy.hp = 10;
+    const kfb = applyPlayerActions(k, [makeAction('rip')], NEAR, 100);
+    expect(kfb).toEqual([
+      { type: 'hit', actionType: 'rip', damage: 60, hpDamage: 10, isCrit: true, isRanged: false },
+      { type: 'wave_cleared', wave: 1 },
+    ]);
+    expect(k.zombie.hp).toBe(62);
+  });
+
+  it('39. superconduct_oil adds 50% to slash, saw and rip when heat >= 0.5 and nothing below', () => {
+    const hot = equip(createBattle(ARENA, fixedRng([0])), 'superconduct_oil');
+    const fb = applyPlayerActions(
+      hot,
+      [makeAction('slash'), makeAction('saw'), makeAction('rip')],
+      { ...NEAR, heat: 0.5 },
+      100,
+    );
+    expect(fb.map((f) => (f.type === 'hit' ? f.damage : -1))).toEqual([18, 9, 45]);
+    expect(hot.enemy.hp).toBe(PENITENT_MAX_HP - 72);
+
+    const cool = equip(createBattle(ARENA, fixedRng([0])), 'superconduct_oil');
+    const cfb = applyPlayerActions(
+      cool,
+      [makeAction('slash'), makeAction('saw'), makeAction('rip')],
+      { ...NEAR, heat: 0.49 },
+      100,
+    );
+    expect(cfb.map((f) => (f.type === 'hit' ? f.damage : -1))).toEqual([12, 6, 30]);
+
+    const bare = createBattle(ARENA, fixedRng([0]));
+    const bfb = applyPlayerActions(bare, [makeAction('slash')], { ...NEAR, heat: 1.0 }, 100);
+    expect(bfb.map((f) => (f.type === 'hit' ? f.damage : -1))).toEqual([12]);
+
+    const noHeat = equip(createBattle(ARENA, fixedRng([0])), 'superconduct_oil');
+    const nfb = applyPlayerActions(noHeat, [makeAction('slash')], NEAR, 100);
+    expect(nfb.map((f) => (f.type === 'hit' ? f.damage : -1))).toEqual([12]);
+  });
+
+  it('40. high heat never boosts overload, seam_arc or the fixed 1 point deflect', () => {
+    const b = equip(createBattle(ARENA, fixedRng([0])), 'superconduct_oil', 'seam_arc_splice');
+    const fb = applyPlayerActions(
+      b,
+      [makeAction('overload'), makeAction('seam_arc')],
+      { ...NEAR, heat: 1.0 },
+      100,
+    );
+    expect(fb).toEqual([
+      { type: 'hit', actionType: 'overload', damage: 45, hpDamage: 45, isCrit: true, isRanged: true },
+      { type: 'hit', actionType: 'seam_arc', damage: 15, hpDamage: 15, isCrit: false, isRanged: true },
+    ]);
+
+    const w2 = equip(spawnWave2Battle(), 'superconduct_oil');
+    const dfb = applyPlayerActions(w2, [makeAction('slash'), makeAction('saw')], { ...NEAR, heat: 1.2 }, 100);
+    expect(dfb).toEqual([
+      { type: 'deflect', actionType: 'slash', damage: DEFLECT_DAMAGE },
+      { type: 'deflect', actionType: 'saw', damage: DEFLECT_DAMAGE },
+    ]);
+    expect(w2.enemy.hp).toBe(SHIELD_KNIGHT_MAX_HP - 2 * DEFLECT_DAMAGE);
+  });
+
+  it('41. rip multiplies baseDamage, ripDamageMult, high heat and vulnMult together (hook + oil)', () => {
+    const b = equip(createBattle(ARENA, fixedRng([0])), 'barbed_soul_hook', 'superconduct_oil');
+    stunTarget(b, PARRY_VULN_MULT);
+    b.zombie.hp = 50;
+    const fb = applyPlayerActions(b, [makeAction('rip')], { ...NEAR, heat: 0.9 }, 100);
+    expect(fb).toEqual([
+      { type: 'hit', actionType: 'rip', damage: 135, hpDamage: 135, isCrit: true, isRanged: false },
+    ]);
+    expect(b.enemy.hp).toBe(PENITENT_MAX_HP - 135);
+    expect(b.zombie.hp).toBe(62);
+  });
+
+  it('42. the shatter rip takes every multiplier and still applies the 800ms stun and heal cycle', () => {
+    const b = equip(spawnWave2Battle(), 'barbed_soul_hook', 'superconduct_oil');
+    const fb = applyPlayerActions(b, [makeAction('rip')], { ...NEAR, heat: 0.5 }, 100);
+    expect(fb).toEqual([{ type: 'shatter', damage: 90, hpDamage: 90 }]);
+    expect(b.enemy.hp).toBe(SHIELD_KNIGHT_MAX_HP - 90);
+    expect(b.enemy.shield).toBe(0);
+    expect(b.enemy.phase).toBe('stunned');
+    expect(b.enemy.phaseDurationMs).toBe(SHATTER_STUN_MS);
+    expect(b.healCooldownMs).toBe(SHIELD_KNIGHT_HEAL_INTERVAL_MS);
+  });
+});
+
+describe('M3-T2 G-22 dodge and dodgeCritReady', () => {
+  it('43. leaving attackRangePx during a windup that began in range emits dodge for every enemy; only recoil_spring_boots arms dodgeCritReady', () => {
+    const bare = windupWave1();
+    expect(tickBattle(bare, PENITENT_WINDUP_MS, { x: 70, isParrying: false }, 4300)).toEqual([
+      { type: 'dodge' },
+    ]);
+    expect(bare.dodgeCritReady).toBe(false);
+
+    const boots = windupWave1('recoil_spring_boots');
+    expect(tickBattle(boots, PENITENT_WINDUP_MS, { x: 70, isParrying: false }, 4300)).toEqual([
+      { type: 'dodge' },
+    ]);
+    expect(boots.dodgeCritReady).toBe(true);
+    expect(boots.zombie.hp).toBe(ZOMBIE_MAX_HP);
+
+    const knight = windupWave2('recoil_spring_boots');
+    expect(tickBattle(knight, SHIELD_KNIGHT_WINDUP_MS, { x: 70, isParrying: false }, 4300)).toEqual([
+      { type: 'dodge' },
+    ]);
+    expect(knight.dodgeCritReady).toBe(true);
+
+    const boss = windupWave3('recoil_spring_boots');
+    expect(tickBattle(boss, EXECUTIONER_MELEE_WINDUP_MS, { x: 70, isParrying: false }, 900)).toEqual([
+      { type: 'dodge' },
+    ]);
+    expect(boss.dodgeCritReady).toBe(true);
+    expect(boss.enemy.comboPatternIdx).toBe(1);
+  });
+
+  it('44. perfect parry, a landed hit and a windup that began out of range are not dodges', () => {
+    const parried = windupWave1('recoil_spring_boots');
+    expect(
+      tickBattle(parried, PENITENT_WINDUP_MS, { x: 100, isParrying: true }, 4300).map((f) => f.type),
+    ).toEqual(['perfect_parry']);
+    expect(parried.dodgeCritReady).toBe(false);
+
+    const hit = windupWave1('recoil_spring_boots');
+    expect(
+      tickBattle(hit, PENITENT_WINDUP_MS, { x: 100, isParrying: false }, 4300).map((f) => f.type),
+    ).toEqual(['zombie_hit']);
+    expect(hit.dodgeCritReady).toBe(false);
+
+    const outside = equip(spawnWave3Battle(), 'recoil_spring_boots');
+    outside.enemy.x = 100 + 80 + 5e-10;
+    outside.enemy.phase = 'idle_ready';
+    tickBattle(outside, 1, { x: 100, isParrying: false }, 1);
+    expect(outside.enemy.phase).toBe('windup_melee');
+    expect(outside.enemy.x - 100).toBeGreaterThan(outside.enemy.attackRangePx);
+    expect(outside.enemy.windupStartedInRange).toBe(false);
+    expect(
+      tickBattle(outside, EXECUTIONER_MELEE_WINDUP_MS, { x: 100, isParrying: false }, 900),
+    ).toEqual([]);
+    expect(outside.dodgeCritReady).toBe(false);
+    expect(outside.zombie.hp).toBe(ZOMBIE_MAX_HP);
+  });
+
+  it('45. leaving the red circle by either side emits dodge, staying inside does not, and only boots arm dodgeCritReady', () => {
+    const left = aoeWave3('recoil_spring_boots');
+    expect(
+      tickBattle(left, EXECUTIONER_AOE_WINDUP_MS - 1, { x: 120 - EXECUTIONER_AOE_HALF_WIDTH_PX - 1, isParrying: false }, 1000),
+    ).toEqual([{ type: 'dodge' }]);
+    expect(left.dodgeCritReady).toBe(true);
+
+    const right = aoeWave3();
+    expect(
+      tickBattle(right, EXECUTIONER_AOE_WINDUP_MS - 1, { x: 120 + EXECUTIONER_AOE_HALF_WIDTH_PX + 1, isParrying: false }, 1000),
+    ).toEqual([{ type: 'dodge' }]);
+    expect(right.dodgeCritReady).toBe(false);
+
+    const inside = aoeWave3('recoil_spring_boots');
+    expect(
+      tickBattle(inside, EXECUTIONER_AOE_WINDUP_MS - 1, { x: 120 + EXECUTIONER_AOE_HALF_WIDTH_PX, isParrying: false }, 1000),
+    ).toEqual([{ type: 'zombie_hit', damage: EXECUTIONER_AOE_DAMAGE, source: 'aoe' }]);
+    expect(inside.dodgeCritReady).toBe(false);
+  });
+
+  it('46. dodgeCritReady triples the next landed slash and is consumed; saw, whiff and deflect leave it', () => {
+    const b = equip(createBattle(ARENA, fixedRng([0])), 'recoil_spring_boots');
+    b.dodgeCritReady = true;
+    const whiff = applyPlayerActions(b, [makeAction('slash')], { x: 10, isParrying: false }, 50);
+    expect(whiff).toEqual([{ type: 'whiff', actionType: 'slash' }]);
+    expect(b.dodgeCritReady).toBe(true);
+
+    const fb = applyPlayerActions(
+      b,
+      [makeAction('saw'), makeAction('slash'), makeAction('slash')],
+      NEAR,
+      100,
+    );
+    expect(fb.map((f) => (f.type === 'hit' ? f.damage : -1))).toEqual([6, 36, 12]);
+    expect(b.dodgeCritReady).toBe(false);
+
+    const w2 = equip(spawnWave2Battle(), 'recoil_spring_boots');
+    w2.dodgeCritReady = true;
+    const dfb = applyPlayerActions(w2, [makeAction('slash'), makeAction('saw')], NEAR, 100);
+    expect(dfb.map((f) => f.type)).toEqual(['deflect', 'deflect']);
+    expect(w2.dodgeCritReady).toBe(true);
+    const sfb = applyPlayerActions(w2, [makeAction('rip')], NEAR, 200);
+    expect(sfb).toEqual([{ type: 'shatter', damage: 90, hpDamage: 90 }]);
+    expect(w2.dodgeCritReady).toBe(false);
+  });
+
+  it('47. dodgeCritReady holds a single layer across two dodges and one landed rip uses it up', () => {
+    const b = windupWave3('recoil_spring_boots');
+    tickBattle(b, EXECUTIONER_MELEE_WINDUP_MS, { x: 70, isParrying: false }, 900);
+    expect(b.dodgeCritReady).toBe(true);
+    expect(b.enemy.phase).toBe('approaching');
+    tickBattle(b, 300, { x: 70, isParrying: false }, 1200);
+    expect(b.enemy.phase).toBe('windup_melee');
+    expect(b.enemy.windupStartedInRange).toBe(true);
+    const second = tickBattle(b, EXECUTIONER_MELEE_WINDUP_MS, { x: 20, isParrying: false }, 1900);
+    expect(second.filter((f) => f.type === 'dodge')).toHaveLength(1);
+    expect(b.dodgeCritReady).toBe(true);
+
+    stunTarget(b, 1.0);
+    const fb = applyPlayerActions(b, [makeAction('rip'), makeAction('rip')], { x: b.enemy.x - 10, isParrying: false }, 2000);
+    expect(fb.map((f) => (f.type === 'hit' ? f.damage : -1))).toEqual([90, 30]);
+    expect(b.dodgeCritReady).toBe(false);
+  });
+});
+
+describe('M3-T2 G-23 charged_iron_maiden', () => {
+  const PARRY_Z = { x: 100, isParrying: true };
+
+  it('48. perfect parry sets heat 0.85 instead of lowering 0.30 and fires one overload on the parry stun without refreshing it', () => {
+    const b = windupWave1('charged_iron_maiden');
+    const fb = tickBattle(b, PENITENT_WINDUP_MS, { ...PARRY_Z, heat: 0.3 }, 4300);
+    expect(fb).toEqual([
+      { type: 'perfect_parry', heatDelta: 0, setHeat: SPLICE_PARRY_SET_HEAT },
+      { type: 'hit', actionType: 'overload', damage: 67.5, hpDamage: 67.5, isCrit: true, isRanged: true },
+    ]);
+    expect(b.zombie.hp).toBe(ZOMBIE_MAX_HP);
+    expect(b.enemy.hp).toBe(PENITENT_MAX_HP - 67.5);
+    expect(b.enemy.phase).toBe('stunned');
+    expect(b.enemy.phaseDurationMs).toBe(PARRY_STUN_MS);
+    expect(b.enemy.phaseElapsedMs).toBe(0);
+    expect(b.enemy.vulnMult).toBe(PARRY_VULN_MULT);
+    tickBattle(b, PARRY_STUN_MS, PARRY_Z, 5800);
+    expect(b.enemy.phase).toBe('idle_ready');
+  });
+
+  it('49. the free overload strips the shield first and a broken shield starts the heal cycle without a shatter stun', () => {
+    const b = windupWave2('charged_iron_maiden');
+    const fb = tickBattle(b, SHIELD_KNIGHT_WINDUP_MS, PARRY_Z, 4300);
+    expect(fb[1]).toMatchObject({ type: 'hit', actionType: 'overload', damage: 67.5, hpDamage: 0 });
+    expect(b.enemy.shield).toBe(SHIELD_KNIGHT_SHIELD - 67.5);
+    expect(b.enemy.hp).toBe(SHIELD_KNIGHT_MAX_HP);
+    expect(b.healCooldownMs).toBeNull();
+
+    const broken = windupWave2('charged_iron_maiden');
+    broken.enemy.shield = 50;
+    const bfb = tickBattle(broken, SHIELD_KNIGHT_WINDUP_MS, PARRY_Z, 4300);
+    expect(bfb[1]).toMatchObject({ type: 'hit', actionType: 'overload', damage: 67.5, hpDamage: 17.5 });
+    expect(broken.enemy.shield).toBe(0);
+    expect(broken.enemy.hp).toBe(SHIELD_KNIGHT_MAX_HP - 17.5);
+    expect(broken.healCooldownMs).toBe(SHIELD_KNIGHT_HEAL_INTERVAL_MS);
+    expect(broken.enemy.phase).toBe('stunned');
+    expect(broken.enemy.phaseDurationMs).toBe(PARRY_STUN_MS);
+  });
+
+  it('50. during burnout the parry carries no heat setting but the free overload still fires', () => {
+    const b = windupWave1('charged_iron_maiden');
+    const fb = tickBattle(b, PENITENT_WINDUP_MS, { ...PARRY_Z, burnoutActive: true }, 4300);
+    expect(fb).toEqual([
+      { type: 'perfect_parry', heatDelta: -PARRY_HEAT_REDUCE },
+      { type: 'hit', actionType: 'overload', damage: 67.5, hpDamage: 67.5, isCrit: true, isRanged: true },
+    ]);
+  });
+
+  it('51. executioner parry advances the combo and a killing free overload drafts or ends the run in the same tick', () => {
+    const boss = windupWave3('charged_iron_maiden');
+    const fb = tickBattle(boss, EXECUTIONER_MELEE_WINDUP_MS, PARRY_Z, 900);
+    expect(fb.map((f) => f.type)).toEqual(['perfect_parry', 'hit']);
+    expect(boss.enemy.comboPatternIdx).toBe(1);
+    expect(boss.enemy.hp).toBe(EXECUTIONER_MAX_HP - 67.5);
+
+    const killW1 = windupWave1('charged_iron_maiden');
+    killW1.enemy.hp = 50;
+    const kfb = tickBattle(killW1, PENITENT_WINDUP_MS + 3000, PARRY_Z, 4300);
+    expect(kfb.map((f) => f.type)).toEqual(['perfect_parry', 'hit', 'wave_cleared']);
+    expect(kfb[1]).toMatchObject({ damage: 67.5, hpDamage: 50 });
+    expect(isDrafting(killW1)).toBe(true);
+    expect(killW1.enemy.phaseElapsedMs).toBe(0);
+
+    const killW3 = windupWave3('charged_iron_maiden');
+    killW3.enemy.hp = 50;
+    const vfb = tickBattle(killW3, EXECUTIONER_MELEE_WINDUP_MS + 3000, PARRY_Z, 900);
+    expect(vfb.map((f) => f.type)).toEqual(['perfect_parry', 'hit', 'wave_cleared', 'victory']);
+    expect(killW3.outcome).toBe('victory');
+  });
+});
+
+describe('M3-T2 G-24 seam_arc_splice', () => {
+  it('52. seam_arc deals nothing when unequipped and 15 x vulnMult at any range when equipped', () => {
+    const bare = createBattle(ARENA, fixedRng([0]));
+    expect(applyPlayerActions(bare, [makeAction('seam_arc')], NEAR, 100)).toEqual([]);
+    expect(bare.enemy.hp).toBe(PENITENT_MAX_HP);
+
+    const b = equip(createBattle(ARENA, fixedRng([0])), 'seam_arc_splice');
+    const far = { x: 10, isParrying: false };
+    expect(applyPlayerActions(b, [makeAction('seam_arc')], far, 100)).toEqual([
+      { type: 'hit', actionType: 'seam_arc', damage: 15, hpDamage: 15, isCrit: false, isRanged: true },
+    ]);
+    expect(b.enemy.hp).toBe(PENITENT_MAX_HP - 15);
+    expect(b.enemy.phase).toBe('approaching');
+
+    stunTarget(b, PARRY_VULN_MULT);
+    const fb = applyPlayerActions(b, [makeAction('seam_arc')], far, 200);
+    expect(fb[0]).toMatchObject({ damage: 22.5, hpDamage: 22.5 });
+    expect(b.enemy.phase).toBe('stunned');
+    expect(b.enemy.phaseDurationMs).toBe(PARRY_STUN_MS);
+    expect(b.enemy.phaseElapsedMs).toBe(0);
+  });
+
+  it('53. seam_arc strips the shield first, starts the heal cycle when it breaks, and never stuns or changes phase', () => {
+    const b = equip(spawnWave2Battle(), 'seam_arc_splice');
+    const first = applyPlayerActions(b, [makeAction('seam_arc')], NEAR, 100);
+    expect(first[0]).toMatchObject({ damage: 15, hpDamage: 0 });
+    expect(b.enemy.shield).toBe(SHIELD_KNIGHT_SHIELD - 15);
+    expect(b.enemy.hp).toBe(SHIELD_KNIGHT_MAX_HP);
+    expect(b.healCooldownMs).toBeNull();
+
+    b.enemy.shield = 10;
+    const fb = applyPlayerActions(b, [makeAction('seam_arc')], NEAR, 200);
+    expect(fb[0]).toMatchObject({ damage: 15, hpDamage: 5 });
+    expect(b.enemy.shield).toBe(0);
+    expect(b.enemy.hp).toBe(SHIELD_KNIGHT_MAX_HP - 5);
+    expect(b.healCooldownMs).toBe(SHIELD_KNIGHT_HEAL_INTERVAL_MS);
+    expect(b.enemy.phase).toBe('approaching');
+  });
+
+  it('54. seam_arc during channel_heal only counts toward the 40 damage accumulation and interrupts at the threshold', () => {
+    const b = equip(spawnWave2Battle(), 'seam_arc_splice');
+    b.enemy.x = 160;
+    b.enemy.shield = 0;
+    b.healCooldownMs = 0;
+    b.enemy.hp = 250;
+    tickBattle(b, 1, { x: 100, isParrying: false }, 1);
+    expect(b.enemy.phase).toBe('channel_heal');
+
+    const z = { x: 100, isParrying: false };
+    const fb = applyPlayerActions(b, [makeAction('seam_arc'), makeAction('seam_arc')], z, 50);
+    expect(fb.map((f) => f.type)).toEqual(['hit', 'hit']);
+    expect(b.enemy.phase).toBe('channel_heal');
+    expect(b.enemy.healInterruptAccDmg).toBe(30);
+
+    const last = applyPlayerActions(b, [makeAction('seam_arc')], z, 100);
+    expect(last.map((f) => f.type)).toEqual(['hit', 'heal_interrupted']);
+    expect(b.enemy.phase).toBe('idle_ready');
+    expect(b.enemy.healInterruptAccDmg).toBe(0);
+  });
+
+  it('55. a seam_arc kill drafts, and burnout events stay inert', () => {
+    const b = equip(createBattle(ARENA, fixedRng([0])), 'seam_arc_splice');
+    b.enemy.hp = 10;
+    const fb = applyPlayerActions(b, [makeAction('burnout'), makeAction('seam_arc'), makeAction('slash')], NEAR, 100);
+    expect(fb.map((f) => f.type)).toEqual(['hit', 'wave_cleared']);
+    expect(isDrafting(b)).toBe(true);
+  });
+});
+
+describe('M3-T2 splice pairs', () => {
+  it('56. barbed_soul_hook + dodgeCritReady: rip x2 x3, heals 12, consumes the layer', () => {
+    const b = equip(createBattle(ARENA, fixedRng([0])), 'barbed_soul_hook', 'recoil_spring_boots');
+    b.dodgeCritReady = true;
+    b.zombie.hp = 50;
+    const fb = applyPlayerActions(b, [makeAction('rip')], NEAR, 100);
+    expect(fb[0]).toMatchObject({ type: 'hit', damage: 180, hpDamage: 180 });
+    expect(b.zombie.hp).toBe(62);
+    expect(b.dodgeCritReady).toBe(false);
+  });
+
+  it('57. superconduct_oil + dodgeCritReady: slash 12 x3 x1.5, saw only gets the heat bonus', () => {
+    const b = equip(createBattle(ARENA, fixedRng([0])), 'superconduct_oil', 'recoil_spring_boots');
+    b.dodgeCritReady = true;
+    const fb = applyPlayerActions(
+      b,
+      [makeAction('saw'), makeAction('slash'), makeAction('slash')],
+      { ...NEAR, heat: 0.5 },
+      100,
+    );
+    expect(fb.map((f) => (f.type === 'hit' ? f.damage : -1))).toEqual([9, 54, 18]);
+  });
+
+  it('58. hook + oil + dodgeCritReady stack on one rip', () => {
+    const b = equip(createBattle(ARENA, fixedRng([0])), 'barbed_soul_hook', 'superconduct_oil', 'recoil_spring_boots');
+    b.dodgeCritReady = true;
+    const fb = applyPlayerActions(b, [makeAction('rip')], { ...NEAR, heat: 0.9 }, 100);
+    expect(fb[0]).toMatchObject({ damage: 270 });
+  });
+
+  it('59. charged_iron_maiden + superconduct_oil: the free overload takes no high-heat bonus', () => {
+    const b = windupWave1('charged_iron_maiden', 'superconduct_oil');
+    const fb = tickBattle(b, PENITENT_WINDUP_MS, { x: 100, isParrying: true, heat: 0.9 }, 4300);
+    expect(fb[1]).toMatchObject({ type: 'hit', actionType: 'overload', damage: 67.5 });
+  });
+
+  it('60. charged_iron_maiden + barbed_soul_hook: the free overload does not heal; maiden + boots: a parry is not a dodge', () => {
+    const hook = windupWave1('charged_iron_maiden', 'barbed_soul_hook');
+    hook.zombie.hp = 50;
+    tickBattle(hook, PENITENT_WINDUP_MS, { x: 100, isParrying: true }, 4300);
+    expect(hook.zombie.hp).toBe(50);
+
+    const boots = windupWave1('charged_iron_maiden', 'recoil_spring_boots');
+    tickBattle(boots, PENITENT_WINDUP_MS, { x: 100, isParrying: true }, 4300);
+    expect(boots.dodgeCritReady).toBe(false);
+  });
+
+  it('61. seam_arc_splice + superconduct_oil, + barbed_soul_hook, + boots: seam_arc takes no bonus, heals nothing, consumes nothing', () => {
+    const b = equip(
+      createBattle(ARENA, fixedRng([0])),
+      'seam_arc_splice',
+      'superconduct_oil',
+      'barbed_soul_hook',
+      'recoil_spring_boots',
+    );
+    b.dodgeCritReady = true;
+    b.zombie.hp = 50;
+    const fb = applyPlayerActions(b, [makeAction('seam_arc')], { ...NEAR, heat: 1.0 }, 100);
+    expect(fb[0]).toMatchObject({ damage: 15 });
+    expect(b.zombie.hp).toBe(50);
+    expect(b.dodgeCritReady).toBe(true);
+  });
+
+  it('62. every pair of splices keeps both HP bars in range through a scripted exchange', () => {
+    for (let i = 0; i < SPLICE_IDS.length; i++) {
+      for (let j = i + 1; j < SPLICE_IDS.length; j++) {
+        const b = equip(createBattle(ARENA, fixedRng([0])), SPLICE_IDS[i], SPLICE_IDS[j]);
+        b.dodgeCritReady = true;
+        const events = [
+          makeAction('slash'),
+          makeAction('rip'),
+          makeAction('overload'),
+          makeAction('seam_arc'),
+          makeAction('saw'),
+        ];
+        applyPlayerActions(b, events, { ...NEAR, heat: 0.9 }, 100);
+        for (let k = 0; k < 40; k++) {
+          const z = { x: 100 + (k % 3) * 15, isParrying: k % 2 === 0, heat: 0.8 };
+          tickBattle(b, 500, z, 200 + k * 500);
+          if (b.outcome !== 'ongoing') break;
+          if (isDrafting(b)) chooseSplice(b, b.draftChoices[0]);
+          applyPlayerActions(b, [makeAction('rip'), makeAction('seam_arc')], z, 200 + k * 500);
+          if (isDrafting(b)) chooseSplice(b, b.draftChoices[0]);
+        }
+        expect(b.zombie.hp).toBeGreaterThanOrEqual(0);
+        expect(b.zombie.hp).toBeLessThanOrEqual(ZOMBIE_MAX_HP);
+        expect(b.enemy.hp).toBeGreaterThanOrEqual(0);
+        expect(b.enemy.shield).toBeGreaterThanOrEqual(0);
+        expect(Number.isFinite(b.enemy.hp)).toBe(true);
+      }
+    }
   });
 });

@@ -1,3 +1,4 @@
+import { OVERLOAD_BASE_DAMAGE } from '../config';
 import type { ActionEvent } from '../core/game-state';
 import {
   DEFLECT_DAMAGE,
@@ -34,10 +35,18 @@ import {
   SHIELD_KNIGHT_MELEE_DAMAGE,
   SHIELD_KNIGHT_SHIELD,
   SHIELD_KNIGHT_WINDUP_MS,
+  SPLICE_DODGE_CRIT_MULT,
   SPLICE_HEAL_HP,
+  SPLICE_HIGH_HEAT_THRESHOLD,
+  SPLICE_PARRY_SET_HEAT,
   ZOMBIE_MAX_HP,
 } from './combat-config';
-import { drawSpliceChoices, type SpliceId } from './roguelike';
+import {
+  computeModifiers,
+  drawSpliceChoices,
+  type SpliceId,
+  type SpliceModifiers,
+} from './roguelike';
 
 export type EnemyId = 'penitent' | 'shield_knight' | 'executioner';
 
@@ -66,6 +75,7 @@ export interface EnemyState {
   vulnMult: number;
   healInterruptAccDmg: number;
   comboPatternIdx: number;
+  windupStartedInRange: boolean;
 }
 
 export interface BattleArena {
@@ -87,6 +97,8 @@ export interface ResolvedBattleArena {
 export interface ZombieCombatView {
   x: number;
   isParrying: boolean;
+  heat?: number;
+  burnoutActive?: boolean;
 }
 
 export interface ZombieBattleState {
@@ -135,6 +147,10 @@ export type BattleFeedback =
   | {
       type: 'perfect_parry';
       heatDelta: number;
+      setHeat?: number;
+    }
+  | {
+      type: 'dodge';
     }
   | {
       type: 'zombie_hit';
@@ -239,6 +255,7 @@ function createEnemy(id: EnemyId, arena: ResolvedBattleArena): EnemyState {
     vulnMult: 1.0,
     healInterruptAccDmg: 0,
     comboPatternIdx: 0,
+    windupStartedInRange: false,
   };
 }
 
@@ -255,8 +272,10 @@ function advanceHealCooldown(battle: BattleState, stepMs: number): void {
   }
 }
 
-function startWindupMelee(battle: BattleState): void {
+function startWindupMelee(battle: BattleState, zombieX: number): void {
   const spec = getEnemySpec(battle.enemy.id);
+  battle.enemy.windupStartedInRange =
+    battle.enemy.x - zombieX <= battle.enemy.attackRangePx;
   battle.enemy.phase = 'windup_melee';
   battle.enemy.phaseElapsedMs = 0;
   battle.enemy.phaseDurationMs = spec.windupMs;
@@ -319,7 +338,7 @@ function enterIdleReady(battle: BattleState, zombieX: number): void {
     return;
   }
   if (battle.meleeCooldownMs <= 0) {
-    startWindupMelee(battle);
+    startWindupMelee(battle, zombieX);
     return;
   }
   if (battle.healCooldownMs !== null && battle.healCooldownMs <= 0) {
@@ -438,10 +457,7 @@ export function chooseSplice(
   }
   battle.equipped.push(spliceId);
   battle.draftChoices = [];
-  battle.zombie.hp = Math.min(
-    battle.zombie.maxHp,
-    battle.zombie.hp + SPLICE_HEAL_HP,
-  );
+  healZombie(battle, SPLICE_HEAL_HP);
   spawnNextEnemy(battle);
   return [];
 }
@@ -481,6 +497,127 @@ export function resizeBattle(
   }
 }
 
+function healZombie(battle: BattleState, hp: number): void {
+  battle.zombie.hp = Math.min(battle.zombie.maxHp, battle.zombie.hp + hp);
+}
+
+function registerDodge(
+  battle: BattleState,
+  feedbacks: BattleFeedback[],
+): void {
+  feedbacks.push({ type: 'dodge' });
+  if (battle.equipped.includes('recoil_spring_boots')) {
+    battle.dodgeCritReady = true;
+  }
+}
+
+function strikeDamage(
+  battle: BattleState,
+  mods: SpliceModifiers,
+  ev: ActionEvent,
+  heat: number,
+): number {
+  let damage = ev.baseDamage;
+  if (ev.type === 'rip') {
+    damage *= mods.ripDamageMult;
+  }
+  if (ev.type !== 'saw' && battle.dodgeCritReady) {
+    damage *= SPLICE_DODGE_CRIT_MULT;
+    battle.dodgeCritReady = false;
+  }
+  if (heat >= SPLICE_HIGH_HEAT_THRESHOLD) {
+    damage *= mods.highHeatDamageMult;
+  }
+  return damage * battle.enemy.vulnMult;
+}
+
+function resolveOverload(
+  battle: BattleState,
+  baseDamage: number,
+  feedbacks: BattleFeedback[],
+): void {
+  const enemy = battle.enemy;
+  const damage = baseDamage * enemy.vulnMult;
+  const shieldBefore = enemy.shield;
+  const shieldDamage = Math.min(enemy.shield, damage);
+  enemy.shield = Math.max(0, enemy.shield - shieldDamage);
+  const remainingDamage = damage - shieldDamage;
+  const hpDamage = Math.min(enemy.hp, remainingDamage);
+  enemy.hp = Math.max(0, enemy.hp - remainingDamage);
+  feedbacks.push({
+    type: 'hit',
+    actionType: 'overload',
+    damage,
+    hpDamage,
+    isCrit: true,
+    isRanged: true,
+  });
+
+  if (enemy.hp <= 0) {
+    handleEnemyDefeated(battle, feedbacks);
+    return;
+  }
+
+  startHealCycleIfBroken(battle, shieldBefore);
+
+  if (enemy.phase === 'channel_heal') {
+    feedbacks.push({ type: 'heal_interrupted', reason: 'overload' });
+    enemy.healInterruptAccDmg = 0;
+    battle.healCooldownMs = SHIELD_KNIGHT_HEAL_INTERVAL_MS;
+    enterStunned(battle, OVERLOAD_STUN_MS, 1.0);
+    return;
+  }
+
+  if (
+    enemy.phase === 'approaching' ||
+    enemy.phase === 'idle_ready' ||
+    enemy.phase === 'windup_melee'
+  ) {
+    enterStunned(battle, OVERLOAD_STUN_MS, 1.0);
+  }
+}
+
+function resolveSeamArc(
+  battle: BattleState,
+  baseDamage: number,
+  zombieX: number,
+  feedbacks: BattleFeedback[],
+): void {
+  const enemy = battle.enemy;
+  const damage = baseDamage * enemy.vulnMult;
+  const shieldBefore = enemy.shield;
+  const shieldDamage = Math.min(enemy.shield, damage);
+  enemy.shield = Math.max(0, enemy.shield - shieldDamage);
+  const remainingDamage = damage - shieldDamage;
+  const hpDamage = Math.min(enemy.hp, remainingDamage);
+  enemy.hp = Math.max(0, enemy.hp - remainingDamage);
+  feedbacks.push({
+    type: 'hit',
+    actionType: 'seam_arc',
+    damage,
+    hpDamage,
+    isCrit: false,
+    isRanged: true,
+  });
+
+  if (enemy.hp <= 0) {
+    handleEnemyDefeated(battle, feedbacks);
+    return;
+  }
+
+  startHealCycleIfBroken(battle, shieldBefore);
+
+  if (enemy.phase === 'channel_heal') {
+    enemy.healInterruptAccDmg += hpDamage;
+    if (enemy.healInterruptAccDmg >= SHIELD_KNIGHT_HEAL_INTERRUPT_DMG) {
+      feedbacks.push({ type: 'heal_interrupted', reason: 'damage' });
+      enemy.healInterruptAccDmg = 0;
+      battle.healCooldownMs = SHIELD_KNIGHT_HEAL_INTERVAL_MS;
+      enterIdleReadyOrApproach(battle, zombieX);
+    }
+  }
+}
+
 export function applyPlayerActions(
   battle: BattleState,
   events: readonly ActionEvent[],
@@ -497,6 +634,8 @@ export function applyPlayerActions(
   }
 
   const feedbacks: BattleFeedback[] = [];
+  const mods = computeModifiers(battle.equipped);
+  const heat = zombie.heat ?? 0;
 
   for (let i = 0; i < events.length; i++) {
     if (battle.outcome !== 'ongoing' || isDrafting(battle)) {
@@ -504,7 +643,14 @@ export function applyPlayerActions(
     }
     const enemy = battle.enemy;
     const ev = events[i];
-    if (ev.type === 'burnout' || ev.type === 'seam_arc') {
+    if (ev.type === 'burnout') {
+      continue;
+    }
+
+    if (ev.type === 'seam_arc') {
+      if (mods.seamArcEnabled) {
+        resolveSeamArc(battle, ev.baseDamage, zombie.x, feedbacks);
+      }
       continue;
     }
 
@@ -530,7 +676,7 @@ export function applyPlayerActions(
 
       if (ev.type === 'rip' && enemy.shield > 0) {
         const shieldBefore = enemy.shield;
-        const damage = ev.baseDamage * enemy.vulnMult;
+        const damage = strikeDamage(battle, mods, ev, heat);
         const hpDamage = Math.min(enemy.hp, damage);
         enemy.shield = 0;
         enemy.hp = Math.max(0, enemy.hp - damage);
@@ -539,6 +685,7 @@ export function applyPlayerActions(
           damage,
           hpDamage,
         });
+        healZombie(battle, mods.ripHealHp);
         if (enemy.hp <= 0) {
           handleEnemyDefeated(battle, feedbacks);
           continue;
@@ -550,7 +697,7 @@ export function applyPlayerActions(
         continue;
       }
 
-      const damage = ev.baseDamage * enemy.vulnMult;
+      const damage = strikeDamage(battle, mods, ev, heat);
       const hpDamage = Math.min(enemy.hp, damage);
       enemy.hp = Math.max(0, enemy.hp - damage);
       feedbacks.push({
@@ -561,6 +708,9 @@ export function applyPlayerActions(
         isCrit: ev.isCrit,
         isRanged: false,
       });
+      if (ev.type === 'rip') {
+        healZombie(battle, mods.ripHealHp);
+      }
 
       if (enemy.hp <= 0) {
         handleEnemyDefeated(battle, feedbacks);
@@ -580,44 +730,7 @@ export function applyPlayerActions(
     }
 
     if (ev.type === 'overload') {
-      const damage = ev.baseDamage * enemy.vulnMult;
-      const shieldBefore = enemy.shield;
-      const shieldDamage = Math.min(enemy.shield, damage);
-      enemy.shield = Math.max(0, enemy.shield - shieldDamage);
-      const remainingDamage = damage - shieldDamage;
-      const hpDamage = Math.min(enemy.hp, remainingDamage);
-      enemy.hp = Math.max(0, enemy.hp - remainingDamage);
-      feedbacks.push({
-        type: 'hit',
-        actionType: 'overload',
-        damage,
-        hpDamage,
-        isCrit: true,
-        isRanged: true,
-      });
-
-      if (enemy.hp <= 0) {
-        handleEnemyDefeated(battle, feedbacks);
-        continue;
-      }
-
-      startHealCycleIfBroken(battle, shieldBefore);
-
-      if (enemy.phase === 'channel_heal') {
-        feedbacks.push({ type: 'heal_interrupted', reason: 'overload' });
-        enemy.healInterruptAccDmg = 0;
-        battle.healCooldownMs = SHIELD_KNIGHT_HEAL_INTERVAL_MS;
-        enterStunned(battle, OVERLOAD_STUN_MS, 1.0);
-        continue;
-      }
-
-      if (
-        enemy.phase === 'approaching' ||
-        enemy.phase === 'idle_ready' ||
-        enemy.phase === 'windup_melee'
-      ) {
-        enterStunned(battle, OVERLOAD_STUN_MS, 1.0);
-      }
+      resolveOverload(battle, ev.baseDamage, feedbacks);
     }
   }
 
@@ -694,7 +807,7 @@ export function tickBattle(
         continue;
       }
       if (battle.meleeCooldownMs <= 0) {
-        startWindupMelee(battle);
+        startWindupMelee(battle, zombie.x);
         continue;
       }
       if (battle.healCooldownMs !== null && battle.healCooldownMs <= 0) {
@@ -714,7 +827,7 @@ export function tickBattle(
         spec.attackIntervalMs - battle.meleeCooldownMs,
       );
       if (battle.meleeCooldownMs <= 0) {
-        startWindupMelee(battle);
+        startWindupMelee(battle, zombie.x);
       } else if (battle.healCooldownMs !== null && battle.healCooldownMs <= 0) {
         startChannelHeal(battle);
       }
@@ -728,6 +841,9 @@ export function tickBattle(
         advanceHealCooldown(battle, remaining);
         const hitDist = enemy.x - zombie.x;
         if (hitDist > enemy.attackRangePx) {
+          if (enemy.windupStartedInRange) {
+            registerDodge(battle, feedbacks);
+          }
           if (enemy.id === 'executioner') {
             enemy.comboPatternIdx += 1;
             battle.meleeCooldownMs = spec.attackIntervalMs;
@@ -739,14 +855,27 @@ export function tickBattle(
             enemy.phaseDurationMs = spec.attackIntervalMs;
           }
         } else if (zombie.isParrying) {
-          feedbacks.push({
-            type: 'perfect_parry',
-            heatDelta: -PARRY_HEAT_REDUCE,
-          });
+          const freeDischarge = computeModifiers(battle.equipped)
+            .parryAutoDischarge;
+          if (freeDischarge && zombie.burnoutActive !== true) {
+            feedbacks.push({
+              type: 'perfect_parry',
+              heatDelta: 0,
+              setHeat: SPLICE_PARRY_SET_HEAT,
+            });
+          } else {
+            feedbacks.push({
+              type: 'perfect_parry',
+              heatDelta: -PARRY_HEAT_REDUCE,
+            });
+          }
           if (enemy.id === 'executioner') {
             enemy.comboPatternIdx += 1;
           }
           enterStunned(battle, PARRY_STUN_MS, PARRY_VULN_MULT);
+          if (freeDischarge) {
+            resolveOverload(battle, OVERLOAD_BASE_DAMAGE, feedbacks);
+          }
         } else {
           battle.zombie.hp = Math.max(0, battle.zombie.hp - spec.meleeDamage);
           feedbacks.push({
@@ -787,6 +916,9 @@ export function tickBattle(
         remMs -= remaining;
         const zone = enemy.aoeZone;
         enemy.aoeZone = null;
+        if (zone !== null && Math.abs(zombie.x - zone.centerX) > zone.halfWidth) {
+          registerDodge(battle, feedbacks);
+        }
         if (
           zone !== null &&
           Math.abs(zombie.x - zone.centerX) <= zone.halfWidth
