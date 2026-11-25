@@ -1,14 +1,14 @@
 # 敌人状态机形式化验证报告（Wave 1–3 全波次）
 
 验证对象：`src/combat/enemy.ts` 的 `createBattle`、`applyPlayerActions`、`tickBattle` 敌人战斗状态机。
-代码版本：同步至提交 `82e18fe`（M2-T1 教廷苦修者 + M2-T2 圣银重盾卫 + M2-T3 断头台处刑官）。
+代码版本：同步至提交 `68a3d5b`（在 `82e18fe` M2-T1/T2/T3 三波全状态机基础上完成 `M2-T5-Q1` 浮点容差最小修复）。
 重跑：`npm run verify`（锁帧与敌人状态机一并检查）；`npm run verify -- --mutate-code` 会同时把每个突变补丁打到真实代码上验证。
 
 ## 结论
 
 1. **三波离散事件顺序性质全部成立**：在 TLA+/TLC 模型覆盖的全部可达状态空间内（1,452,929 个生成状态 / 77,180 个去重状态，耗时约 13 秒），HP/盾边界、近战蓄力单次三种结果、圣火红圈恰好爆燃一次且无视招架与紫电、`channel_heal` 打断完备性、`channel_heal` 与 `windup_melee` 不重叠、眩晕不叠加不刷新（含 G-17 `shatter`）、`vulnMult` 倍率约束（1.5 / 1.25 / 1.0）、`victory`/`defeat` 后状态冻结均成立；10 个故意改坏的突变体（`M1`–`M10`）在模型和真实代码补丁测试中均被抓到。
-2. **在真实浮点一致性测试中发现 1 个现有代码的严重 Bug（未放宽性质，未改产品代码，已记录至 `open-questions.md` `M2-T5-Q1`）**：
-   `src/combat/enemy.ts:601-647` 的 `tickBattle` 在 `computeLayout(1280, 720)` 和 `computeLayout(390, 844)` 真实视口尺寸下，因 IEEE 754 浮点舍入在 `approaching` ↔ `idle_ready` 之间产生**死循环（livelock）**，会导致浏览器主线程卡死。
+2. **真实浮点一致性测试检出的 `M2-T5-Q1` 死循环已按用户裁定（方案 A）修复并全绿**：
+   验证阶段在 `82e18fe` 检出 `src/combat/enemy.ts` `tickBattle` 于 `computeLayout(1280, 720)` 和 `computeLayout(390, 844)` 真实视口尺寸下因 IEEE 754 浮点舍入在 `approaching` ↔ `idle_ready` 之间陷入死循环（`open-questions.md` `M2-T5-Q1`）。经用户裁定方案 A 后，已在提交 `68a3d5b` 引入 `DIST_EPS = 1e-9` 最小修复（不改战斗语义、不放宽验证性质、不改 spec）；修复后 `npm test`（100/100）、`npm run build` 与 `npm run verify` 全部通过。
 
 ## 发现的反例（现有代码 Bug）
 
@@ -22,7 +22,7 @@
   3. `idle_ready` 分支检查 `if (dist > maxReadyDist)`（此时 `maxReadyDist === battle.arena.engageDistPx`）为真，立即调 `enterApproaching(battle)` 切回 `approaching` 并 `continue`（不消耗 `remMs`）。
   4. `approaching` 分支再次看到 `dist > engageDistPx`，算出 `neededPx ≈ 1.42e-14`、`timeUsedMs ≈ 2.37e-13 ms`，把 `enemy.x` 重新赋成完全相同的浮点数并回到 `idle_ready`。
   5. 当 `remMs >= 5000` 时，`remMs - timeUsedMs === remMs`，`while` 循环永不终止；即使在普通 60fps 的 `dtMs = 16` 帧内，每轮仅扣减 `2.37e-13 ms`，需循环约 $6.75 \times 10^{13}$ 次才能结束，直接卡死页面。
-- **报告产物处理**：已在 `verification/enemy/conformance.test.ts` 中通过代理属性读取计数（上限 5000 次）忠实检出该违规；按规矩不放宽性质、不改产品代码，已将反例与可选修复方案写入 `open-questions.md` `M2-T5-Q1`。
+- **报告产物处理与修复状态**：在 `verification/enemy/conformance.test.ts` 中通过代理属性读取计数（上限 5000 次）忠实检出该违规并记入 `open-questions.md` `M2-T5-Q1`；按用户裁定方案 A 于提交 `68a3d5b` 在 `src/combat/enemy.ts` 引入 `DIST_EPS = 1e-9` 修复后，1280×720 与 390×844 真实视口终止性检查及 `npm test`（100/100）、`npm run verify` 已全部转绿。
 
 ## 性质和结果（对照 `m2-plan.md` §4）
 
@@ -36,7 +36,7 @@
 | §4.6 | `HealMeleeNoOverlap` | `channel_heal` 与 `windup_melee` 不重叠，进行中不被后到点的冷却抢占 | 边吟唱回血边蓄力挥锤，或吟唱半途被直接打断切挥锤 | 成立 | 成立 |
 | §4.7 | `StunNoStackOrRefresh` / `VulnMultValid` | `stunned` 不叠加不刷新（含 `shatter` G-17）；`vulnMult` 只在弹反眩晕为 1.5、`vulnerable` 为 1.25、其余为 1.0 | 破盾或紫电把 1.5x 弹反易伤刷掉，或虚弱期/眩晕结束倍率错误 | 成立 | 成立 |
 | §4.8 | `FrozenAfterOutcome` | `outcome` 为 `victory` 或 `defeat` 后，`BattleState` 不再变化 | 结算后还在掉血或切状态 | 成立 | 成立 |
-| 活性 | `tickBattle` 有限步终止 | `tickBattle` 对真实布局坐标必须在有限步内返回 | 游戏帧死循环卡死页面 | 整数离散模型不覆盖 | **违反（反例 1）** |
+| 活性 | `tickBattle` 有限步终止 | `tickBattle` 对真实布局坐标必须在有限步内返回 | 游戏帧死循环卡死页面 | 整数离散模型不覆盖 | **成立**（`82e18fe` 检出反例 1，`68a3d5b` 已修复） |
 
 ## 能失败才算数：突变体（`mutants/M1`–`M10`）
 
@@ -61,7 +61,7 @@
 - **一致性测试 `verification/enemy/conformance.test.ts`（Vitest）**：分三部分：
   1. **模型迹回放（model-trace replay）**：将 `EnemyFSM.tla` 的 Wave 1–3 代表路径（含 `deflect`、`shatter`、G-17 不叠加、回血打断、不重叠、二连锤弹反接续、红圈无视招架/紫电、压线命中、`1.25x` 虚弱与三波通关冻结）逐拍在真实 `src/combat/enemy.ts` 上重放。
   2. **400 组随机序列（每组 200 步）**：在整数坐标战场测试全部 §4 性质与 `enemy.x > zombie.x`。
-  3. **真实视口浮点终止性检查**：使用 `computeLayout(1280, 720)` 与 `computeLayout(390, 844)` 检测 `tickBattle` 循环读取次数上限，捕捉到反例 1。
+  3. **真实视口浮点终止性检查**：使用 `computeLayout(1280, 720)` 与 `computeLayout(390, 844)` 检测 `tickBattle` 循环读取次数上限（`82e18fe` 捕捉到反例 1，`68a3d5b` 修复后通过）。
 
 ## 范围与边界（验证了什么，没验证什么）
 

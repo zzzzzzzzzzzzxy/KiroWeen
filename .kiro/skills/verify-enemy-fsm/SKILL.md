@@ -9,7 +9,7 @@ The enemy combat state machine in `src/combat/enemy.ts` governs wave progression
 
 ## Coverage record
 
-Sync commit: `82e18fe` (M2-T1 + M2-T2 + M2-T3, all 3 waves). At this commit the full 3-wave model and conformance suite were confirmed against `src/combat/enemy.ts` and `src/combat/combat-config.ts`.
+Sync commit: `68a3d5b` (M2-T1 + M2-T2 + M2-T3, all 3 waves + `M2-T5-Q1` `DIST_EPS` float-tolerance fix). At this commit the full 3-wave model and conformance suite were confirmed against `src/combat/enemy.ts` and `src/combat/combat-config.ts`.
 
 | File | Covered | What the verification relies on |
 | :--- | :--- | :--- |
@@ -20,7 +20,7 @@ Sync commit: `82e18fe` (M2-T1 + M2-T2 + M2-T3, all 3 waves). At this commit the 
 ## Does my change touch the verified code?
 
 ```sh
-git diff 82e18fe -- src/combat/enemy.ts src/combat/combat-config.ts src/render/layout.ts
+git diff 68a3d5b -- src/combat/enemy.ts src/combat/combat-config.ts src/render/layout.ts
 ```
 
 No output means the verification still matches the covered code. If there is output, read each hunk and classify it:

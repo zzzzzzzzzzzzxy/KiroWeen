@@ -51,4 +51,4 @@
 - 可选方案（T5 按规矩不改产品代码 `src/`，待用户裁定或后续修复）：
   - A：在 `idle_ready` 退回 `approaching` 的判定中加入浮点容差（例如 `dist > maxReadyDist + 1e-9`），且在 `approaching` 到达后保证不因 1 ULP 误差立即回退。
   - B：在 `approaching` 到达时对 `enemy.x` 向下修正 1 ULP（或仅在 `dist > maxReadyDist` 且超出容差时重新逼近）。
-- 状态：待用户确认修复（初发现于 `16666e2`，在 `82e18fe` 仍复现）。
+- 状态：已由用户裁定选 A 并已修复（2026-11-25，提交 `68a3d5b`）：在 `src/combat/enemy.ts` 引入 `DIST_EPS = 1e-9` 处理 `enterIdleReadyOrApproach` 与 `tickBattle` 中 `approaching` / `idle_ready` 的浮点残差判定；`npm test`（100/100）、`npm run build` 与 `npm run verify` 全绿，已推至 `exec/necro-jockey-day3`。
