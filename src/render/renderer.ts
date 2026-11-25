@@ -1,26 +1,23 @@
-import type { BattleOutcome, EnemyState } from '../combat/enemy';
 import type { GameState } from '../core/game-state';
 import { getSectorSpec, sectorIdOfFrame, type SectorId } from '../record/sector';
+import {
+  drawChannelHealAura,
+  drawEnemyOverheadHud,
+  drawEnemySilhouette,
+  drawGroundAoeCountdown,
+  drawGroundAoeZone,
+  drawTopBattleHud,
+  fitBattleFont,
+  updateBattleVisualPulse,
+  type BattleRenderView,
+  type Rect,
+} from './battle-view';
 import type { DamageNumbers } from './damage-numbers';
 import type { Layout } from './layout';
 import { drawTurntable, type TurntableViewState } from './turntable-view';
 import { drawZombie } from './zombie-frames';
 
-export interface Rect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-export interface BattleRenderView {
-  wave: 1 | 2 | 3;
-  zombieHp: number;
-  zombieMaxHp: number;
-  enemy: EnemyState;
-  enemyFlashing: boolean;
-  outcome: BattleOutcome;
-}
+export type { BattleRenderView, Rect };
 
 export interface Stage1RenderState {
   turntableView: TurntableViewState;
@@ -41,14 +38,7 @@ export function fitFont(
   maxWidth: number,
   bold = true,
 ): number {
-  let size = baseSize;
-  const prefix = bold ? 'bold ' : '';
-  while (size > 9) {
-    ctx.font = `${prefix}${size}px sans-serif`;
-    if (ctx.measureText(text).width <= maxWidth) break;
-    size -= 1;
-  }
-  return size;
+  return fitBattleFont(ctx, text, baseSize, maxWidth, bold);
 }
 
 export function getMuteButtonRect(layout: Layout): Rect {
@@ -101,89 +91,34 @@ export function drawBattlefield(
   ctx.fillStyle = '#3a3a3a';
   ctx.fillRect(0, groundY, W, bfH - groundY);
 
+  const pulse = updateBattleVisualPulse(battle, zombieFlags?.nowMs ?? 0);
   const enemy = battle?.enemy;
-  if (enemy?.aoeZone) {
-    ctx.fillStyle = 'rgba(239, 68, 68, 0.45)';
-    ctx.fillRect(
-      enemy.aoeZone.centerX - enemy.aoeZone.halfWidth,
-      groundY - 6,
-      enemy.aoeZone.halfWidth * 2,
-      12,
-    );
-  }
-
   const enemyCenterX = enemy ? enemy.x : stump.x + stump.w / 2;
-  const enemyRectX = enemyCenterX - stump.w / 2;
-  const enemyRectY = groundY - stump.h;
   const flashing = battle ? battle.enemyFlashing : stumpFlashing;
-  ctx.fillStyle = flashing
-    ? '#ffffff'
-    : enemy?.phase === 'stunned'
-      ? '#60a5fa'
-      : '#6b6b6b';
-  ctx.fillRect(enemyRectX, enemyRectY, stump.w, stump.h);
 
   if (enemy) {
-    if (
-      (enemy.phase === 'windup_melee' || enemy.phase === 'windup_aoe') &&
-      enemy.phaseDurationMs > 0
-    ) {
-      const barW = Math.max(48, 0.4 * Hz);
-      const barH = 8;
-      const barX = Math.max(4, Math.min(W - barW - 4, enemyCenterX - barW / 2));
-      const barY = Math.max(44, enemyRectY - 14);
-      const ratio = Math.max(
-        0,
-        Math.min(1, enemy.phaseElapsedMs / enemy.phaseDurationMs),
-      );
-      ctx.fillStyle = '#1f1f1f';
-      ctx.fillRect(barX, barY, barW, barH);
-      ctx.fillStyle = enemy.phase === 'windup_aoe' ? '#ef4444' : '#facc15';
-      ctx.fillRect(barX, barY, barW * ratio, barH);
-      ctx.strokeStyle = '#f59e0b';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(barX, barY, barW, barH);
-    }
-
-    const hpLabel =
-      enemy.maxShield > 0 || enemy.shield > 0
-        ? `HP ${Math.ceil(enemy.hp)}/${enemy.maxHp} 盾 ${Math.ceil(enemy.shield)}/${enemy.maxShield}`
-        : `HP ${Math.ceil(enemy.hp)}/${enemy.maxHp}`;
-    const phaseLabel = `${enemy.name} [${enemy.phase}]`;
-
-    ctx.save();
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'bottom';
-    const labelX = Math.max(60, Math.min(W - 60, enemyCenterX));
-    const baseLabelY =
-      enemy.phase === 'windup_melee' || enemy.phase === 'windup_aoe'
-        ? Math.max(40, enemyRectY - 20)
-        : Math.max(40, enemyRectY - 6);
-    ctx.font = 'bold 12px sans-serif';
-    ctx.fillStyle = '#fca5a5';
-    ctx.fillText(hpLabel, labelX, baseLabelY);
-    ctx.font = '11px sans-serif';
-    ctx.fillStyle = '#d4d4d8';
-    ctx.fillText(phaseLabel, labelX, Math.max(24, baseLabelY - 14));
-    ctx.restore();
+    drawGroundAoeZone(ctx, layout, enemy);
+    drawChannelHealAura(ctx, layout, enemy, enemyCenterX);
   }
 
-  drawZombie(ctx, state.frameIndex, state.x, groundY, Hz, zombieFlags);
+  const topY = drawEnemySilhouette(
+    ctx,
+    layout,
+    enemy?.id,
+    enemyCenterX,
+    flashing,
+    enemy,
+    pulse,
+  );
 
-  if (battle) {
-    ctx.save();
-    ctx.font = 'bold 12px sans-serif';
-    ctx.fillStyle = '#86efac';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'bottom';
-    const zLabelX = Math.max(48, Math.min(W - 48, state.x));
-    const zLabelY = Math.max(54, groundY - Hz * 1.05);
-    ctx.fillText(
-      `HP ${Math.ceil(battle.zombieHp)}/${battle.zombieMaxHp}`,
-      zLabelX,
-      zLabelY,
-    );
-    ctx.restore();
+  drawZombie(ctx, state.frameIndex, state.x, groundY, Hz, {
+    ...zombieFlags,
+    zombieFlashing: pulse.zombieFlashing,
+  });
+
+  if (enemy) {
+    drawGroundAoeCountdown(ctx, layout, enemy);
+    drawEnemyOverheadHud(ctx, layout, enemy, enemyCenterX, topY);
   }
 }
 
@@ -240,64 +175,72 @@ export function draw(
     muteBtn.y + muteBtn.h / 2,
   );
 
-  const sectorId = sectorIdOfFrame(state.frameIndex);
-  const sectorSpec = getSectorSpec(sectorId);
+  if (battle) {
+    drawTopBattleHud(ctx, hudWave, hudHp, battle);
+  } else {
+    const sectorId = sectorIdOfFrame(state.frameIndex);
+    const sectorSpec = getSectorSpec(sectorId);
 
-  ctx.save();
-  ctx.fillStyle = 'rgba(20, 20, 20, 0.78)';
-  ctx.fillRect(hudWave.x, hudWave.y, hudWave.w, hudWave.h);
-  ctx.strokeStyle = sectorSpec.color;
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(hudWave.x, hudWave.y, hudWave.w, hudWave.h);
+    ctx.save();
+    ctx.fillStyle = 'rgba(20, 20, 20, 0.78)';
+    ctx.fillRect(hudWave.x, hudWave.y, hudWave.w, hudWave.h);
+    ctx.strokeStyle = sectorSpec.color;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(hudWave.x, hudWave.y, hudWave.w, hudWave.h);
 
-  const sectorLabel = `${SECTOR_CN[sectorId]} ${state.frameIndex}`;
-  ctx.fillStyle = '#ffffff';
-  fitFont(ctx, sectorLabel, 13, hudWave.w - 10, true);
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(
-    sectorLabel,
-    hudWave.x + hudWave.w / 2,
-    hudWave.y + hudWave.h / 2,
-  );
+    const sectorLabel = `${SECTOR_CN[sectorId]} ${state.frameIndex}`;
+    ctx.fillStyle = '#ffffff';
+    fitFont(ctx, sectorLabel, 13, hudWave.w - 10, true);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(
+      sectorLabel,
+      hudWave.x + hudWave.w / 2,
+      hudWave.y + hudWave.h / 2,
+    );
 
-  const heatPct = Math.round(turntableView.heat * 100);
-  const statusTag = turntableView.burnoutActive
-    ? '烧断!'
-    : turntableView.isParrying
-      ? 'Parry!'
-      : turntableView.sawEmbedded
-        ? '拔刀就绪'
-        : `Heat ${heatPct}%`;
-  ctx.fillStyle = 'rgba(20, 20, 20, 0.78)';
-  ctx.fillRect(hudHp.x, hudHp.y, hudHp.w, hudHp.h);
-  ctx.strokeStyle = turntableView.burnoutActive
-    ? '#ff4d4d'
-    : turntableView.isParrying
-      ? '#79c0ff'
-      : '#555';
-  ctx.lineWidth = 1;
-  ctx.strokeRect(hudHp.x, hudHp.y, hudHp.w, hudHp.h);
+    const heatPct = Math.round(turntableView.heat * 100);
+    const statusTag = turntableView.burnoutActive
+      ? '烧断!'
+      : turntableView.isParrying
+        ? 'Parry!'
+        : turntableView.sawEmbedded
+          ? '拔刀就绪'
+          : `Heat ${heatPct}%`;
+    ctx.fillStyle = 'rgba(20, 20, 20, 0.78)';
+    ctx.fillRect(hudHp.x, hudHp.y, hudHp.w, hudHp.h);
+    ctx.strokeStyle = turntableView.burnoutActive
+      ? '#ff4d4d'
+      : turntableView.isParrying
+        ? '#79c0ff'
+        : '#555';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(hudHp.x, hudHp.y, hudHp.w, hudHp.h);
 
-  ctx.fillStyle = turntableView.burnoutActive
-    ? '#ff6b6b'
-    : turntableView.isParrying
-      ? '#79c0ff'
-      : turntableView.heat >= 0.75
-        ? '#e9d5ff'
-        : '#f0f0f0';
-  fitFont(ctx, statusTag, 13, hudHp.w - 10, true);
-  ctx.fillText(statusTag, hudHp.x + hudHp.w / 2, hudHp.y + hudHp.h / 2);
-  ctx.restore();
+    ctx.fillStyle = turntableView.burnoutActive
+      ? '#ff6b6b'
+      : turntableView.isParrying
+        ? '#79c0ff'
+        : turntableView.heat >= 0.75
+          ? '#e9d5ff'
+          : '#f0f0f0';
+    fitFont(ctx, statusTag, 13, hudHp.w - 10, true);
+    ctx.fillText(statusTag, hudHp.x + hudHp.w / 2, hudHp.y + hudHp.h / 2);
+    ctx.restore();
+  }
 
   const hint = songLoading
-    ? '音频加载中… 下半屏左右搓盘：绿行进 · 蓝停稳招架 · 红连斩/7.8→6.2拔刀 · 75%+滑入紫放紫电'
-    : '按住下半屏左右搓盘：绿(0-4)行进 · 蓝(5-6)停稳招架 · 红(7-8)连斩/7.8→6.2拔刀 · 75%+滑入紫(9-11)放紫电';
+    ? layout.W < 520
+      ? '音频加载中… 搓盘：绿行进·蓝停招架·红斩/拔刀·75%+紫放紫电'
+      : '音频加载中… 下半屏左右搓盘：绿行进 · 蓝停稳招架 · 红连斩/7.8→6.2拔刀 · 75%+滑入紫放紫电'
+    : layout.W < 520
+      ? '搓盘：绿(0-4)行进·蓝(5-6)招架·红(7-8)斩/7.8→6.2拔刀·75%+紫放紫电'
+      : '按住下半屏左右搓盘：绿(0-4)行进 · 蓝(5-6)停稳招架 · 红(7-8)连斩/7.8→6.2拔刀 · 75%+滑入紫(9-11)放紫电';
   ctx.fillStyle = '#a3a3a3';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'bottom';
   fitFont(ctx, hint, Math.min(13, fs(0.032, layout)), layout.W - 24, false);
-  ctx.fillText(hint, 12, layout.bfH - 10);
+  ctx.fillText(hint, 12, layout.bfH - 10, layout.W - 24);
 
   if (battle && (battle.outcome === 'victory' || battle.outcome === 'defeat')) {
     ctx.save();

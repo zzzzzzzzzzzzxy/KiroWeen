@@ -9,6 +9,7 @@ export interface ZombieVisualFlags {
   isParrying?: boolean;
   burnoutActive?: boolean;
   nowMs?: number;
+  zombieFlashing?: boolean;
 }
 
 export const ZOMBIE_POSES: readonly ZombiePose[] = [
@@ -48,7 +49,19 @@ export function drawZombie(
   const legBRad = pose.legB * DEG_TO_RAD;
   const armRad = pose.arm * DEG_TO_RAD;
 
-  ctx.strokeStyle = '#6f7d63';
+  const flashing = Boolean(flags?.zombieFlashing);
+
+  if (flashing) {
+    ctx.save();
+    ctx.globalAlpha = 0.35;
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.arc(hipX, hipY - 0.24 * Hz, 0.28 * Hz, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  ctx.strokeStyle = flashing ? '#ffffff' : '#6f7d63';
   ctx.lineWidth = 0.07 * Hz;
   ctx.lineCap = 'round';
 
@@ -68,13 +81,13 @@ export function drawZombie(
   ctx.save();
   ctx.translate(hipX, hipY);
   ctx.rotate(leanRad);
-  ctx.fillStyle = '#8a9a7a';
+  ctx.fillStyle = flashing ? '#ffffff' : '#8a9a7a';
   ctx.fillRect(-0.11 * Hz, -0.38 * Hz, 0.22 * Hz, 0.38 * Hz);
   ctx.restore();
 
   const headX = hipX + Math.sin(leanRad) * 0.48 * Hz;
   const headY = hipY - Math.cos(leanRad) * 0.48 * Hz;
-  ctx.fillStyle = '#9fb08c';
+  ctx.fillStyle = flashing ? '#ffffff' : '#9fb08c';
   ctx.beginPath();
   ctx.arc(headX, headY, 0.1 * Hz, 0, Math.PI * 2);
   ctx.fill();
@@ -85,7 +98,11 @@ export function drawZombie(
   const handX = shoulderX + Math.sin(armRad) * armLen;
   const handY = shoulderY + Math.cos(armRad) * armLen;
 
-  ctx.strokeStyle = flags?.burnoutActive ? '#5a4a4a' : '#6f7d63';
+  ctx.strokeStyle = flashing
+    ? '#ffffff'
+    : flags?.burnoutActive
+      ? '#5a4a4a'
+      : '#6f7d63';
   ctx.lineWidth = 0.06 * Hz;
   ctx.lineCap = 'round';
   ctx.beginPath();
@@ -96,11 +113,13 @@ export function drawZombie(
   ctx.save();
   ctx.translate(handX, handY);
   ctx.rotate(Math.PI / 2 - armRad);
-  ctx.fillStyle = flags?.burnoutActive
-    ? '#555555'
-    : idx === 7 || idx === 8
-      ? '#e04848'
-      : '#c8c8c8';
+  ctx.fillStyle = flashing
+    ? '#fecaca'
+    : flags?.burnoutActive
+      ? '#555555'
+      : idx === 7 || idx === 8
+        ? '#e04848'
+        : '#c8c8c8';
   ctx.fillRect(0, -0.035 * Hz, 0.32 * Hz, 0.07 * Hz);
   ctx.restore();
 

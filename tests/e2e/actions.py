@@ -416,18 +416,18 @@ def clear_current_wave(session: TestSession, max_cycles: int = 45) -> dict[str, 
             if snap["runPhase"] != "playing":
                 return snap
 
-        # Break shield via Reverse Draw-Slash
+        # Break shield via rip
         if enemy["shield"] > 0:
             perform_reverse_draw(session)
             continue
 
-        # Discharge Overload Burst if close to sweet spot
+        # Trigger overload if close to sweet spot
         if snap["heat"] >= 0.76 and snap["heat"] < snap["maxHeat"]:
             drv = scrub_to_T(session, 8.75, direction="cw", keep_grabbed=True, step_ms=16)
             scrub_to_T(session, 9.25, direction="cw", keep_grabbed=False, step_ms=16, driver=drv)
             continue
 
-        # Otherwise high-DPS chainsaw / reverse draw
+        # Otherwise high-DPS saw / rip
         if snap["heat"] > 0.72:
             build_heat_and_discharge(session, target_heat=0.78)
         else:
@@ -443,7 +443,7 @@ def open_at_wave_with_patches(
     viewport: str = "desktop",
     use_clock: bool = True,
 ) -> TestSession:
-    """Open session and play cleanly to target_wave (2 or 3) equipping exact `patches` via seeded drafts."""
+    """Open session and play cleanly to target_wave (2 or 3) equipping exact `splices` via seeded drafts."""
     needed = list(patches)
     for seed in range(1, 32):
         session = harness.open_session(viewport=viewport, use_clock=use_clock, seed=seed)
@@ -489,4 +489,4 @@ def open_at_wave_with_patches(
             session.close()
             raise
 
-    raise AssertionError(f"Could not draft requested patches={patches} for wave={target_wave} across 31 seeds")
+    raise AssertionError(f"Could not draft requested splices={patches} for wave={target_wave} across 31 seeds")
