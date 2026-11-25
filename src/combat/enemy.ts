@@ -161,6 +161,8 @@ interface EnemySpec {
   attackIntervalMs: number;
 }
 
+const DIST_EPS = 1e-9;
+
 const ENEMY_SPECS: Record<EnemyId, EnemySpec> = {
   penitent: {
     id: 'penitent',
@@ -339,7 +341,7 @@ function enterIdleReadyOrApproach(battle: BattleState, zombieX: number): void {
     battle.enemy.id === 'executioner'
       ? battle.enemy.attackRangePx
       : battle.arena.engageDistPx;
-  if (battle.enemy.x - zombieX <= maxStartDist) {
+  if (battle.enemy.x - zombieX <= maxStartDist + DIST_EPS) {
     enterIdleReady(battle, zombieX);
   } else {
     enterApproaching(battle);
@@ -606,7 +608,7 @@ export function tickBattle(
         startWindupAoe(battle, zombie.x);
         continue;
       }
-      if (dist <= battle.arena.engageDistPx) {
+      if (dist <= battle.arena.engageDistPx + DIST_EPS) {
         battle.meleeCooldownMs = spec.attackIntervalMs;
         enterIdleReady(battle, zombie.x);
         continue;
@@ -643,7 +645,7 @@ export function tickBattle(
         enemy.id === 'executioner'
           ? enemy.attackRangePx
           : battle.arena.engageDistPx;
-      if (dist > maxReadyDist) {
+      if (dist > maxReadyDist + DIST_EPS) {
         enterApproaching(battle);
         continue;
       }
