@@ -52,3 +52,13 @@
   - A：在 `idle_ready` 退回 `approaching` 的判定中加入浮点容差（例如 `dist > maxReadyDist + 1e-9`），且在 `approaching` 到达后保证不因 1 ULP 误差立即回退。
   - B：在 `approaching` 到达时对 `enemy.x` 向下修正 1 ULP（或仅在 `dist > maxReadyDist` 且超出容差时重新逼近）。
 - 状态：已由用户裁定选 A 并已修复（2026-11-25，提交 `68a3d5b`）：在 `src/combat/enemy.ts` 引入 `DIST_EPS = 1e-9` 处理 `enterIdleReadyOrApproach` 与 `tickBattle` 中 `approaching` / `idle_ready` 的浮点残差判定；`npm test`（100/100）、`npm run build` 与 `npm run verify` 全绿，已推至 `exec/necro-jockey-day3`。
+
+## M3-T0-Q1（任务 M3-T0，`verification/lockframe/conformance.test.ts` 的注释）
+- 位置：`m3-tickets.md` T0 验收条件第 2 条（扫 `verification/**/*.ts`，报零注释违例）vs T0「涉及文件」与 T4「涉及文件」
+- 问题：`verification/lockframe/conformance.test.ts` 现有 28 行 `//` 或 `/** */` 注释，M2 之前遗留。`check-terms` 接进 `npm test` 后该文件会让全局变红；T0 与 T4 的涉及文件都没有列它，没有 ticket 负责删这些注释。
+- 我的处理（未选方案前的临时做法）：`scripts/check-terms.mjs` 的 `COMMENT_WHITELIST` 里放这一个文件，其余 `src/`、`tests/`、`verification/**/*.ts` 全部按零注释检查。没有改这个文件。
+- 可选方案（不要自己选）：
+  - A：T4 把这个文件的注释删掉，同时删掉白名单这一行（推荐，T4 本来就在重放代码上动 `verification/`；只删注释不改断言，`npm run verify` 能自证）。
+  - B：单开一张小 ticket 删注释。
+  - C：长期保留白名单（等于承认验证文件可以带注释，需要改 `AGENTS.md` 的规矩）。
+- 状态：待用户裁定。

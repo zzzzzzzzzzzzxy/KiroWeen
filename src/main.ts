@@ -99,7 +99,7 @@ interface NjDebugSnapshot {
   };
   enemy: EnemyState | null;
   draftChoices: null;
-  equippedPatches: string[];
+  equippedSplices: string[];
   sfxCounts: {
     parry: number;
     deflect: number;
@@ -137,7 +137,7 @@ interface NjDebugSnapshot {
     muteBtn: Rect;
     hudWave: Rect;
     hudHp: Rect;
-    hudPatches: Rect[];
+    hudSplices: Rect[];
     draftCards: Rect[];
     endModal: Rect | null;
     restartBtn: Rect | null;
@@ -453,7 +453,7 @@ if (isDebug && latency) {
           aoeZone: battle.enemy.aoeZone ? { ...battle.enemy.aoeZone } : null,
         },
         draftChoices: null,
-        equippedPatches: [],
+        equippedSplices: [],
         sfxCounts: {
           parry: 0,
           deflect: 0,
@@ -491,7 +491,7 @@ if (isDebug && latency) {
           muteBtn: topRects.muteBtn,
           hudWave: topRects.hudWave,
           hudHp: topRects.hudHp,
-          hudPatches: [],
+          hudSplices: [],
           draftCards: [],
           endModal: null,
           restartBtn: null,

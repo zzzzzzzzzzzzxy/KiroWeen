@@ -192,7 +192,7 @@ describe('demo 4-sector, motor, heat & parry state', () => {
     expect(s3.omega).toBe(0);
   });
 
-  it('2. green sector (0..4) forward/reverse movement & Patch #4 backstepMult', () => {
+  it('2. green sector (0..4) forward/reverse movement & recoil_spring_boots backstepMult', () => {
     const s = createGameState({ xMin: 0, xMax: 1000, stridePx: 10 });
     s.x = 500;
     s.grabbing = true;
@@ -268,7 +268,7 @@ describe('demo 4-sector, motor, heat & parry state', () => {
     expect(s.isParrying).toBe(false);
   });
 
-  it('4. red sector (7..8) Cleave (12), Chainsaw (6) with 50ms lock, and Patch #1 dual line (7.5)', () => {
+  it('4. red sector (7..8) slash (12), Chainsaw (6) with 50ms lock, and double_edge_saw dual line (7.5)', () => {
     const s = createGameState(bounds);
     s.grabbing = true;
     beginGrab(s, 0);
@@ -395,7 +395,7 @@ describe('demo 4-sector, motor, heat & parry state', () => {
     expect(ev5.some((e) => e.type === 'rip')).toBe(false);
   });
 
-  it('6. purple sector (9..11) 3x cooling, 8 -> 9 Overload Burst [0.75, maxHeat), & Patch #3 seam_arc', () => {
+  it('6. purple sector (9..11) 3x cooling, 8 -> 9 Overload Burst [0.75, maxHeat), & seam_arc_splice seam_arc', () => {
     const s = createGameState(bounds);
     s.grabbing = true;
     beginGrab(s, 0);
@@ -477,7 +477,7 @@ describe('demo 4-sector, motor, heat & parry state', () => {
     expect(seam2[0].type).toBe('seam_arc');
   });
 
-  it('7. 1500ms Burnout lockout & Patch #6 maxHeat = 1.2', () => {
+  it('7. 1500ms Burnout lockout & superconduct_oil maxHeat = 1.2', () => {
     const s = createGameState(bounds);
     s.grabbing = true;
     beginGrab(s, 0);

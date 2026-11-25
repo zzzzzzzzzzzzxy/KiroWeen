@@ -85,7 +85,7 @@ def assert_layout_clean(session: TestSession, snap: dict[str, Any] | None = None
     mute_btn = ui.get("muteBtn")
     hud_wave = ui.get("hudWave")
     hud_hp = ui.get("hudHp")
-    hud_patches = ui.get("hudPatches") or []
+    hud_splices = ui.get("hudSplices") or []
 
     if mute_btn is not None:
         assert_rect_valid("muteBtn", mute_btn, w, h)
@@ -94,8 +94,8 @@ def assert_layout_clean(session: TestSession, snap: dict[str, Any] | None = None
     if hud_hp is not None:
         assert_rect_valid("hudHp", hud_hp, w, h, max_y=bf_h)
 
-    for idx, pr in enumerate(hud_patches):
-        assert_rect_valid(f"hudPatches[{idx}]", pr, w, h, max_y=bf_h)
+    for idx, pr in enumerate(hud_splices):
+        assert_rect_valid(f"hudSplices[{idx}]", pr, w, h, max_y=bf_h)
 
     # Check pairwise disjointness among top HUD items and mute button
     hud_items: list[tuple[str, dict[str, Any]]] = []
@@ -105,8 +105,8 @@ def assert_layout_clean(session: TestSession, snap: dict[str, Any] | None = None
         hud_items.append(("hudWave", hud_wave))
     if hud_hp is not None:
         hud_items.append(("hudHp", hud_hp))
-    for idx, pr in enumerate(hud_patches):
-        hud_items.append((f"hudPatches[{idx}]", pr))
+    for idx, pr in enumerate(hud_splices):
+        hud_items.append((f"hudSplices[{idx}]", pr))
 
     for i in range(len(hud_items)):
         for j in range(i + 1, len(hud_items)):

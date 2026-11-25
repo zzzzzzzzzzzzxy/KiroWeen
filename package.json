@@ -7,7 +7,9 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "verify": "bash verification/run.sh"
+    "verify": "bash verification/run.sh",
+    "check:terms": "node scripts/check-terms.mjs",
+    "check:mutants": "node scripts/check-mutants.mjs"
   },
   "devDependencies": {
     "typescript": "^7.0.2",
