@@ -1,21 +1,21 @@
 # KiroWeen / Necro-Jockey 仓库导航
 
-当前阶段：Day 3 完整可玩 Demo，M2（Stage 2：真战场与 3 波敌人 AI）。Day 1 / Day 2 的 spec 与 steering 已归档，只作历史参考。
+当前阶段：Day 3 完整可玩 Demo，M3（Stage 3：波间黑胶采样贴片 3 选 1）。M2 已合并 main；Day 1 / Day 2 的 spec 与 steering 已归档，只作历史参考。
 
 ## 开工前读
 
 1. `docs/necro-jockey-demo/requirements.md` 与 `design.md`：冻结计划 v1，数值不重议；`design.md` 是术语权威。
 2. `GLOSSARY.md`：术语与状态名唯一定义，代码、测试、文档、提交信息只用表中写法，作废词不再出现。
-3. `docs/necro-jockey-demo/m2-plan.md`（M2 范围、grill 定案 G-x、测试切面）与 `m2-tickets.md`（T1–T5 ticket）。
+3. `docs/necro-jockey-demo/m3-plan.md`（M3 范围、grill 定案 G-18 起、测试切面）与 `m3-tickets.md`（T0–T4 ticket）；G-1～G-17 在 `m2-plan.md`，继续有效。
 4. `open-questions.md`、`CORRECTIONS.md`。
 
 ## 规矩
 
 - 只做当前 ticket 声明的内容与文件；spec 模糊、矛盾或测试结果对不上：写进 `open-questions.md` 并停下，不猜、不调参数。
 - 代码文件不写注释；设计原因满足 ADR 三道门才写 ADR。
-- 被用户或评审纠正的问题，记进 `CORRECTIONS.md`。
+- 被用户或评审纠正的问题，当场记进 `CORRECTIONS.md`；机械类纠正当场变成自动检查，判断类出现 2 次再升格。
 - 技术约束：TypeScript strict + Vite + Canvas 2D + Web Audio；运行时依赖为 0，不新增 npm 包；除同源 `/audio/in-a-heartbeat.mp3` 外不发网络请求。
-- 每个 ticket 的门：`npm test`、`npm run build` 通过；改到 `src/core/game-state.ts`、`src/core/timeline.ts`、`src/record/sector.ts` 或 `src/config.ts` 锁帧常量时，按 `.kiro/skills/verify-lock-frame/SKILL.md` 跑 `npm run verify`。
+- 每个 ticket 的门：`npm test`、`npm run build` 通过；改到 `src/core/game-state.ts`、`src/core/timeline.ts`、`src/record/sector.ts` 或 `src/config.ts` 锁帧常量时，按 `.kiro/skills/verify-lock-frame/SKILL.md` 跑 `npm run verify`；改到 `src/combat/enemy.ts`、`src/combat/combat-config.ts` 或 `src/render/layout.ts` 的 `attackRangePx` / `enemySpawnX` 时，按 `.kiro/skills/verify-enemy-fsm/SKILL.md` 跑 `npm run verify`。
 
 ## Git
 

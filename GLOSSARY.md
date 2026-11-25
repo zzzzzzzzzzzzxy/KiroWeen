@@ -1,4 +1,4 @@
-# GLOSSARY（v1，2026-11-21 M2 grill 定稿）
+# GLOSSARY（v2，2026-11-26 M3 grill 补充；v1 为 2026-11-21 M2 grill 定稿）
 
 本表是术语与状态名的唯一定义，与其他文件冲突时以本表为准。只写词条、代码标识与一句话定义，不写实现细节和数值；数值以 `docs/necro-jockey-demo/requirements.md` 与 `design.md` 为准。
 M1 及更早的文档（`PROJECT.md`、`CHECKPOINT.md`、`TEST_INFRA.md` 等）不回头改写，其中的写法与本表不一致时以本表为准。
@@ -49,7 +49,7 @@ M1 及更早的文档（`PROJECT.md`、`CHECKPOINT.md`、`TEST_INFRA.md` 等）�
 | 逆向拔刀 | `'rip'` | 深入红区后逆向拉回触发的近战重击，唯一能破盾的动作。 | Reverse Draw-Slash |
 | 过载尸电爆发（紫电） | `'overload'` | 热量在甜点区时滑入紫区触发的全屏雷电动作，不受射程限制。 | 动作事件名 `'discharge'`、Overload Lightning Burst |
 | 肌腱烧断 | `'burnout'` | 热量到达上限后进入的过热锁定，期间红区伤害与逆向拔刀失效。 | Tendon Burnout |
-| 交界电弧 | `'seam_arc'` | 装备交界电弧贴片后在红紫交界往复触发的小闪电；M3 内容，M1 已预留事件。 | — |
+| 交界电弧 | `'seam_arc'` | 装备交界电弧贴片后在红紫交界往复越线触发的小闪电，属闪电类伤害。 | — |
 
 ## 招架
 
@@ -67,7 +67,8 @@ M1 及更早的文档（`PROJECT.md`、`CHECKPOINT.md`、`TEST_INFRA.md` 等）�
 | 破盾 | `shatter` | 逆向拔刀一击击碎圣银重盾卫的全部白盾。 |
 | 僵尸受击 | `zombie_hit` | 敌人的蓄力重锤或地面圣火红圈对僵尸造成伤害。 |
 | 吟唱打断 | `heal_interrupted` | 圣银重盾卫的吟唱回血被伤害累计或过载尸电爆发打断。 |
-| 波次清除 | `wave_cleared` | 当前敌人 HP 归零，下一波随即出场。 |
+| 波次清除 | `wave_cleared` | 当前敌人 HP 归零；Wave 1 / Wave 2 之后进入选牌，选完下一波出场。 |
+| 躲开 | `dodge` | 僵尸在蓄力重锤满条前走出射程（开始蓄力时在射程内），或在地面圣火红圈爆燃时已在圈外。完美弹反不算躲开。 |
 
 ## 战局
 
@@ -77,6 +78,7 @@ M1 及更早的文档（`PROJECT.md`、`CHECKPOINT.md`、`TEST_INFRA.md` 等）�
 | 战斗反馈 | `BattleFeedback` | 战斗结算后交给表现层的结果（上表的反馈都属于它）。 |
 | 胜利 | `RunPhase` `victory` | 断头台处刑官 HP 归零，本局结束。 |
 | 战败 | `RunPhase` `defeat` | 僵尸 HP 归零，本局结束。 |
+| 选牌 | `RunPhase` `drafting` | Wave 1 / Wave 2 敌人被击败后、下一名敌人出场前的暂停，玩家从 3 张黑胶采样贴片中选 1 张。 |
 | 交战距离 | — | 敌人停止逼近、转入待命的距离，不超过攻击射程。 |
 | 顶退 | — | 僵尸贴近到最小间距以内时敌人被强制推后；不打断蓄力。 |
 
@@ -101,4 +103,17 @@ M1 及更早的文档（`PROJECT.md`、`CHECKPOINT.md`、`TEST_INFRA.md` 等）�
 | 白盾 | `shield` | 圣银重盾卫出场自带的护盾值。 | — |
 | 易伤倍率 | `vulnMult` | 敌人当前承受伤害的倍率。 | — |
 | 波次 | wave | 一局内依次出场的三名敌人：Wave 1 / Wave 2 / Wave 3（Boss）。 | — |
-| 黑胶采样贴片 | `splice` | 波间 3 选 1 的机制修正卡（`SpliceId`）；M3 内容，M2 只需认得这个词。 | patch、Patch #N |
+| 黑胶采样贴片 | `splice` | 波间 3 选 1 的机制修正卡（`SpliceId`），一局至多装备 2 张。 | patch、Patch #N、`equippedPatches`、`hudPatches` |
+| 贴片修正器 | `SpliceModifiers` | 已装备贴片聚合出的规则修正值，交给转盘与战斗结算使用。 | — |
+| 蓄势 | `dodgeCritReady` | 装备反冲弹簧靴时躲开一次攻击后获得的单层增益，下一次命中的顺劈或逆向拔刀伤害提升。 | — |
+
+## 黑胶采样贴片 `SpliceId`
+
+| 中文全名 | 代码标识 | 所属扇区 | 定义 |
+| :--- | :--- | :--- | :--- |
+| 双刃链锯片 | `double_edge_saw` | `attack` | 红区新增第 2 条判定线，鬼畜电锯频率翻倍。 |
+| 倒刺夺魂钩 | `barbed_soul_hook` | `attack` | 逆向拔刀伤害提升，命中回复僵尸 HP。 |
+| 交界电弧贴片 | `seam_arc_splice` | `discharge` | 在红紫交界往复越线时触发交界电弧。 |
+| 反冲弹簧靴 | `recoil_spring_boots` | `move` | 逆搓后撤更快，躲开攻击后获得蓄势。 |
+| 带电铁处女 | `charged_iron_maiden` | `parry` | 完美弹反时充能热量并自动放一次过载尸电爆发。 |
+| 超导尸油 | `superconduct_oil` | `attack` | 提高过热上限，高温时近战伤害提升。 |
