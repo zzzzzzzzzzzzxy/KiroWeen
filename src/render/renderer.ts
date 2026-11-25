@@ -1,3 +1,4 @@
+import type { SpliceId } from '../combat/roguelike';
 import type { GameState } from '../core/game-state';
 import { getSectorSpec, sectorIdOfFrame, type SectorId } from '../record/sector';
 import {
@@ -14,6 +15,7 @@ import {
 } from './battle-view';
 import type { DamageNumbers } from './damage-numbers';
 import type { Layout } from './layout';
+import { drawSplicePicker } from './splice-picker';
 import { drawTurntable, type TurntableViewState } from './turntable-view';
 import { drawZombie } from './zombie-frames';
 
@@ -25,6 +27,7 @@ export interface Stage1RenderState {
   stumpFlashing: boolean;
   songLoading: boolean;
   battle?: BattleRenderView;
+  draftChoices?: readonly SpliceId[];
 }
 
 export function fs(k: number, layout: Layout): number {
@@ -131,8 +134,16 @@ export function draw(
   now: number,
   renderState: Stage1RenderState,
 ): void {
-  const { shake, stumpFlashing, turntableView, songLoading, battle } =
-    renderState;
+  const {
+    shake,
+    stumpFlashing,
+    turntableView,
+    songLoading,
+    battle,
+    draftChoices,
+  } = renderState;
+  const pickerChoices =
+    draftChoices !== undefined && draftChoices.length > 0 ? draftChoices : null;
 
   ctx.save();
   ctx.beginPath();
@@ -157,6 +168,10 @@ export function draw(
   ctx.restore();
 
   drawTurntable(ctx, layout, state.theta, turntableView);
+
+  if (pickerChoices) {
+    drawSplicePicker(ctx, layout, pickerChoices);
+  }
 
   const { muteBtn, hudWave, hudHp } = getTopHudRects(layout);
   ctx.fillStyle = '#333';
@@ -236,11 +251,13 @@ export function draw(
     : layout.W < 520
       ? '搓盘：绿(0-4)行进·蓝(5-6)招架·红(7-8)斩/7.8→6.2拔刀·75%+紫放紫电'
       : '按住下半屏左右搓盘：绿(0-4)行进 · 蓝(5-6)停稳招架 · 红(7-8)连斩/7.8→6.2拔刀 · 75%+滑入紫(9-11)放紫电';
-  ctx.fillStyle = '#a3a3a3';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'bottom';
-  fitFont(ctx, hint, Math.min(13, fs(0.032, layout)), layout.W - 24, false);
-  ctx.fillText(hint, 12, layout.bfH - 10, layout.W - 24);
+  if (!pickerChoices) {
+    ctx.fillStyle = '#a3a3a3';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'bottom';
+    fitFont(ctx, hint, Math.min(13, fs(0.032, layout)), layout.W - 24, false);
+    ctx.fillText(hint, 12, layout.bfH - 10, layout.W - 24);
+  }
 
   if (battle && (battle.outcome === 'victory' || battle.outcome === 'defeat')) {
     ctx.save();

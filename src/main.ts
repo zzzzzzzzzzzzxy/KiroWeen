@@ -2,21 +2,30 @@ import { AudioEngine } from './audio/audio-engine';
 import { loadSong } from './audio/song';
 import {
   applyPlayerActions,
+  chooseSplice,
   createBattle,
+  isDrafting,
   resizeBattle,
   tickBattle,
   type BattleFeedback,
   type EnemyState,
 } from './combat/enemy';
+import {
+  computeModifiers,
+  SPLICE_DEFS,
+  type SpliceId,
+} from './combat/roguelike';
 import { SHAKE_PX, START_LEAD_MS } from './config';
 import {
   applyDemoRotation,
   beginGrab,
+  clearForDrafting,
   createGameState,
   endGrab,
   hitsPerSecond,
   reduceHeat,
   setBounds,
+  setHeat,
   tickMotor,
   type ActionEvent,
 } from './core/game-state';
@@ -27,7 +36,7 @@ import {
 import { DebugHud } from './debug/hud';
 import { LatencyMeter } from './debug/latency';
 import { attachTurntableInput } from './input/turntable-input';
-import { sectorIdOfFrame } from './record/sector';
+import { sectorIdOfFrame, type SectorId } from './record/sector';
 import { DamageNumbers } from './render/damage-numbers';
 import { computeLayout, type Layout } from './render/layout';
 import {
@@ -36,6 +45,7 @@ import {
   getTopHudRects,
   type Rect,
 } from './render/renderer';
+import { computeDraftCardRects, hitTestDraftCard } from './render/splice-picker';
 
 type RunPhase = 'ready' | 'playing' | 'drafting' | 'victory' | 'defeat';
 type GrabSource = 'none' | 'pointer' | 'wheel';
@@ -98,7 +108,7 @@ interface NjDebugSnapshot {
     dodgeCritReady: boolean;
   };
   enemy: EnemyState | null;
-  draftChoices: null;
+  draftChoices: { id: SpliceId; name: string; sector: SectorId }[];
   equippedSplices: string[];
   sfxCounts: {
     parry: number;
@@ -190,6 +200,8 @@ let lastFrameMs = 0;
 let elapsedActiveMs = 0;
 let stumpFlashUntilMs = 0;
 let shakeUntilMs = 0;
+let modifiers = computeModifiers(battle.equipped);
+let lastDodgeCritReady = false;
 
 const actionCounts: ActionCounts = {
   slash: 0,
@@ -236,6 +248,35 @@ void loadSong(isDebug).then((loaded) => {
 
 const latency = isDebug ? new LatencyMeter() : null;
 const hud = isDebug ? new DebugHud() : null;
+
+function enterDrafting(): void {
+  runPhase = 'drafting';
+  clearForDrafting(state);
+  grabSource = 'none';
+  audio.release();
+  audio.duck(false);
+}
+
+function trackEvadeBuff(): void {
+  if (battle.dodgeCritReady && !lastDodgeCritReady) {
+    actionCounts.evadeBuff += 1;
+  }
+  lastDodgeCritReady = battle.dodgeCritReady;
+}
+
+function pickDraftCard(x: number, y: number): boolean {
+  const index = hitTestDraftCard(
+    computeDraftCardRects(layout, battle.draftChoices.length),
+    x,
+    y,
+  );
+  if (index < 0) return false;
+  chooseSplice(battle, battle.draftChoices[index]);
+  modifiers = computeModifiers(battle.equipped);
+  runPhase = 'playing';
+  lastDodgeCritReady = battle.dodgeCritReady;
+  return true;
+}
 
 function handleBattleFeedback(
   feedbacks: readonly BattleFeedback[],
@@ -305,7 +346,11 @@ function handleBattleFeedback(
       }
       case 'perfect_parry': {
         actionCounts.parry += 1;
-        reduceHeat(state, -fb.heatDelta);
+        if (fb.setHeat !== undefined) {
+          setHeat(state, fb.setHeat);
+        } else {
+          reduceHeat(state, -fb.heatDelta);
+        }
         damageNumbers.spawnText('PARRY!', '#79c0ff', true, nowMs);
         pushRecentText('PARRY');
         shakeUntilMs = Math.max(shakeUntilMs, nowMs + 60);
@@ -330,6 +375,9 @@ function handleBattleFeedback(
         break;
       }
       case 'wave_cleared': {
+        if (isDrafting(battle)) {
+          enterDrafting();
+        }
         break;
       }
       case 'victory': {
@@ -385,12 +433,14 @@ function handleActions(events: ActionEvent[], nowMs: number): void {
       }
     }
   }
-  const feedbacks = applyPlayerActions(
-    battle,
-    events,
-    { x: state.x, isParrying: state.isParrying },
-    nowMs,
-  );
+  const zombieView = {
+    x: state.x,
+    isParrying: state.isParrying,
+    heat: state.heatState.heat,
+    burnoutActive: state.burnoutActive,
+  };
+  const feedbacks = applyPlayerActions(battle, events, zombieView, nowMs);
+  trackEvadeBuff();
   if (feedbacks.length > 0) {
     handleBattleFeedback(feedbacks, nowMs);
   }
@@ -446,14 +496,18 @@ if (isDebug && latency) {
           hp: battle.zombie.hp,
           maxHp: battle.zombie.maxHp,
           x: state.x,
-          dodgeCritReady: false,
+          dodgeCritReady: battle.dodgeCritReady,
         },
         enemy: {
           ...battle.enemy,
           aoeZone: battle.enemy.aoeZone ? { ...battle.enemy.aoeZone } : null,
         },
-        draftChoices: null,
-        equippedSplices: [],
+        draftChoices: battle.draftChoices.map((id) => ({
+          id,
+          name: SPLICE_DEFS[id].name,
+          sector: SPLICE_DEFS[id].sector,
+        })),
+        equippedSplices: [...battle.equipped],
         sfxCounts: {
           parry: 0,
           deflect: 0,
@@ -492,7 +546,10 @@ if (isDebug && latency) {
           hudWave: topRects.hudWave,
           hudHp: topRects.hudHp,
           hudSplices: [],
-          draftCards: [],
+          draftCards:
+            runPhase === 'drafting'
+              ? computeDraftCardRects(layout, battle.draftChoices.length)
+              : [],
           endModal: null,
           restartBtn: null,
         },
@@ -546,16 +603,14 @@ attachTurntableInput(canvas, () => layout, {
     ensureMusicPlaying();
   },
   onSample(dTheta: number, time: number): void {
-    if (runPhase !== 'playing') return;
+    if (runPhase !== 'playing' || !state.grabbing) return;
     const sampleTs = time > 0 ? time : performance.now();
-    const events = applyDemoRotation(state, dTheta, sampleTs);
+    const events = applyDemoRotation(state, dTheta, sampleTs, modifiers);
     handleActions(events, performance.now());
   },
   onSampleBatchEnd(time: number): void {
-    if (runPhase !== 'playing') return;
-    if (state.grabbing) {
-      audio.setTarget(state.T);
-    }
+    if (runPhase !== 'playing' || !state.grabbing) return;
+    audio.setTarget(state.T);
     latency?.markInput(time);
   },
   onRelease(): void {
@@ -565,6 +620,7 @@ attachTurntableInput(canvas, () => layout, {
     audio.duck(false);
   },
   onPointerDownElsewhere(x: number, y: number): void {
+    if (runPhase === 'drafting' && pickDraftCard(x, y)) return;
     const btn = getMuteButtonRect(layout);
     if (inRect(x, y, btn)) {
       audio.start();
@@ -608,17 +664,24 @@ function frame(now: number): void {
 
   if (runPhase === 'playing') {
     elapsedActiveMs += dt * 1000;
-    const motorEvents = tickMotor(state, dt, now, false);
+    const motorEvents = tickMotor(state, dt, now, false, modifiers);
     if (motorEvents.length > 0) {
       handleActions(motorEvents, now);
     }
     if (runPhase === 'playing') {
+      const tickZombieView = {
+        x: state.x,
+        isParrying: state.isParrying,
+        heat: state.heatState.heat,
+        burnoutActive: state.burnoutActive,
+      };
       const battleFeedbacks = tickBattle(
         battle,
         dt * 1000,
-        { x: state.x, isParrying: state.isParrying },
+        tickZombieView,
         now,
       );
+      trackEvadeBuff();
       if (battleFeedbacks.length > 0) {
         handleBattleFeedback(battleFeedbacks, now);
       }
@@ -642,10 +705,13 @@ function frame(now: number): void {
       sawEmbedded: state.sawEmbedded,
       grabbing: state.grabbing,
       nowMs: now,
+      hasSecondSawLine: modifiers.hasSecondSawLine,
+      splices: battle.equipped,
     },
     shake,
     stumpFlashing: now < stumpFlashUntilMs,
     songLoading,
+    draftChoices: runPhase === 'drafting' ? battle.draftChoices : undefined,
     battle: {
       wave: battle.wave,
       zombieHp: battle.zombie.hp,
@@ -659,17 +725,19 @@ function frame(now: number): void {
   if (latency && hud) {
     const t0 = performance.now();
     draw(ctx, layout, state, damageNumbers, audio, now, renderState);
-    hud.draw(ctx, state, audio, latency, now, layout.W, {
-      omega: state.omega,
-      sector: sectorIdOfFrame(state.frameIndex),
-      heat: state.heatState.heat,
-      maxHeat: state.heatState.maxHeat,
-      isParrying: state.isParrying,
-      burnoutActive: state.burnoutActive,
-      sawEmbedded: state.sawEmbedded,
-      motorActive: runPhase === 'playing' && !state.grabbing,
-      measuredDownbeatS,
-    });
+    if (runPhase !== 'drafting') {
+      hud.draw(ctx, state, audio, latency, now, layout.W, {
+        omega: state.omega,
+        sector: sectorIdOfFrame(state.frameIndex),
+        heat: state.heatState.heat,
+        maxHeat: state.heatState.maxHeat,
+        isParrying: state.isParrying,
+        burnoutActive: state.burnoutActive,
+        sawEmbedded: state.sawEmbedded,
+        motorActive: runPhase === 'playing' && !state.grabbing,
+        measuredDownbeatS,
+      });
+    }
     const drawMs = performance.now() - t0;
     latency.markFrameDrawn(drawMs);
   } else {

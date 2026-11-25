@@ -585,3 +585,19 @@ export function reduceHeat(s: GameState, delta: number): void {
   if (delta <= 0 || s.burnoutActive) return;
   s.heatState.heat = Math.max(0, s.heatState.heat - delta);
 }
+
+export function setHeat(s: GameState, value: number): void {
+  if (s.burnoutActive) return;
+  s.heatState.heat = clamp(value, 0, s.heatState.maxHeat);
+}
+
+export function clearForDrafting(s: GameState): void {
+  s.grabbing = false;
+  s.isParrying = false;
+  s.parryEnteredAtMs = NaN;
+  s.omega = 0;
+  s.heatState.heat = 0;
+  s.heatState.burnoutUntilMs = 0;
+  s.burnoutActive = false;
+  s.sawEmbedded = false;
+}

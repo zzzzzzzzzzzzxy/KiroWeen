@@ -11,10 +11,12 @@ import {
   applyDemoRotation,
   applyRotation,
   beginGrab,
+  clearForDrafting,
   createGameState,
   endGrab,
   hitsPerSecond,
   reduceHeat,
+  setHeat,
   tickMotor,
   type HitEvent,
 } from './game-state';
@@ -543,5 +545,62 @@ describe('demo 4-sector, motor, heat & parry state', () => {
     s.burnoutActive = true;
     reduceHeat(s, 0.3);
     expect(s.heatState.heat).toBe(1.0);
+  });
+
+  it('9. setHeat sets heat within [0, maxHeat] and is ignored during burnout', () => {
+    const s = createGameState(bounds);
+    s.heatState.heat = 0.2;
+    setHeat(s, 0.85);
+    expect(s.heatState.heat).toBe(0.85);
+
+    setHeat(s, 5);
+    expect(s.heatState.heat).toBe(s.heatState.maxHeat);
+    setHeat(s, -1);
+    expect(s.heatState.heat).toBe(0);
+
+    s.heatState.heat = 1.0;
+    s.burnoutActive = true;
+    setHeat(s, 0.85);
+    expect(s.heatState.heat).toBe(1.0);
+  });
+
+  it('10. clearForDrafting releases the grab, stops the motor and clears heat, burnout and the embedded saw but keeps the disc angle', () => {
+    const s = createGameState(bounds);
+    beginGrab(s, 0);
+    s.grabbing = true;
+    applyDemoRotation(s, framesToRad(8), 10);
+    expect(s.sawEmbedded).toBe(true);
+    s.heatState.heat = 0.9;
+    s.heatState.burnoutUntilMs = 1500;
+    s.burnoutActive = true;
+    s.isParrying = true;
+    const theta = s.theta;
+    const T = s.T;
+    const frameIndex = s.frameIndex;
+    const x = s.x;
+
+    clearForDrafting(s);
+
+    expect(s.grabbing).toBe(false);
+    expect(s.isParrying).toBe(false);
+    expect(s.omega).toBe(0);
+    expect(s.heatState.heat).toBe(0);
+    expect(s.heatState.burnoutUntilMs).toBe(0);
+    expect(s.burnoutActive).toBe(false);
+    expect(s.sawEmbedded).toBe(false);
+    expect(s.theta).toBe(theta);
+    expect(s.T).toBe(T);
+    expect(s.frameIndex).toBe(frameIndex);
+    expect(s.x).toBe(x);
+  });
+
+  it('11. after clearForDrafting the motor resumes from the same angle', () => {
+    const s = createGameState(bounds);
+    tickMotor(s, 0.016, 16, false);
+    const theta = s.theta;
+    clearForDrafting(s);
+    tickMotor(s, 0.016, 32, false);
+    expect(s.theta).toBeCloseTo(theta + OMEGA_0 * 0.016, 9);
+    expect(s.omega).toBeCloseTo(OMEGA_0, 9);
   });
 });

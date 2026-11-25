@@ -1,3 +1,4 @@
+import { SPLICE_DEFS, type SpliceId } from '../combat/roguelike';
 import {
   DISCHARGE_BOUNDARY,
   FRAMES_PER_REV,
@@ -20,10 +21,53 @@ export interface TurntableViewState {
   grabbing: boolean;
   nowMs: number;
   hasSecondSawLine?: boolean;
+  splices?: readonly SpliceId[];
 }
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
+}
+
+function drawSpliceMarks(
+  ctx: CanvasRenderingContext2D,
+  R: number,
+  splices: readonly SpliceId[],
+): void {
+  const radius = Math.max(5, 0.06 * R);
+  const markR = 0.86 * R;
+  const sectorTotals = new Map<string, number>();
+  for (const id of splices) {
+    if (id === 'seam_arc_splice') continue;
+    const sector = SPLICE_DEFS[id].sector;
+    sectorTotals.set(sector, (sectorTotals.get(sector) ?? 0) + 1);
+  }
+  const sectorSeen = new Map<string, number>();
+  for (const id of splices) {
+    const def = SPLICE_DEFS[id];
+    const sec = DEMO_SECTORS.find((s) => s.id === def.sector);
+    if (!sec) continue;
+    let framePos: number;
+    if (id === 'seam_arc_splice') {
+      framePos = DISCHARGE_BOUNDARY;
+    } else {
+      const slot = sectorSeen.get(def.sector) ?? 0;
+      sectorSeen.set(def.sector, slot + 1);
+      const total = sectorTotals.get(def.sector) ?? 1;
+      framePos =
+        sec.frameStart +
+        ((sec.frameEnd - sec.frameStart) * (slot + 1)) / (total + 1);
+    }
+    const ang = -Math.PI / 2 - framePos * STEP_RAD;
+    const px = Math.cos(ang) * markR;
+    const py = Math.sin(ang) * markR;
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath();
+    ctx.arc(px, py, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = sec.color;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
 }
 
 export function drawTurntable(
@@ -159,13 +203,17 @@ export function drawTurntable(
   drawRadialLine(HIT_BOUNDARY, '#ff4040', 3);
 
   if (view?.hasSecondSawLine) {
-    drawRadialLine(SECOND_SAW_BOUNDARY, '#ff9f43', 2.5);
+    drawRadialLine(SECOND_SAW_BOUNDARY, '#ff4040', 3);
   }
 
   drawRadialLine(DISCHARGE_BOUNDARY, '#d2a8ff', 2.5);
 
   if (view?.sawEmbedded) {
     drawRadialLine(RIP_TRIGGER_T, '#ffa657', 2.5);
+  }
+
+  if (view?.splices && view.splices.length > 0) {
+    drawSpliceMarks(ctx, R, view.splices);
   }
 
   ctx.restore();
@@ -210,10 +258,9 @@ export function drawTurntable(
   ctx.arc(cx, cy, heatR, 0, TAU);
   ctx.stroke();
 
-  const sweetEndVal = maxHeat <= 1.0 ? 0.99 : maxHeat - 0.01;
-  if (sweetEndVal > OVERLOAD_HEAT_THRESHOLD) {
+  if (maxHeat > OVERLOAD_HEAT_THRESHOLD) {
     const sweetA0 = startA + (OVERLOAD_HEAT_THRESHOLD / maxHeat) * TAU;
-    const sweetA1 = startA + (sweetEndVal / maxHeat) * TAU;
+    const sweetA1 = startA + TAU;
     ctx.strokeStyle = 'rgba(250, 204, 21, 0.42)';
     ctx.lineWidth = trackW;
     ctx.beginPath();
@@ -238,7 +285,7 @@ export function drawTurntable(
     ctx.stroke();
   };
   drawHeatTick(OVERLOAD_HEAT_THRESHOLD, '#facc15');
-  drawHeatTick(1.0, '#ff4444');
+  drawHeatTick(maxHeat, '#ff4444');
 
   const ratio = clamp(heat / maxHeat, 0, 1);
   if (ratio > 0) {
