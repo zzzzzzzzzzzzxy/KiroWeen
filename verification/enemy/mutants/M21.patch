@@ -1,0 +1,13 @@
+diff --git a/src/combat/enemy.ts b/src/combat/enemy.ts
+index 1d62d34..d375836 100644
+--- a/src/combat/enemy.ts
++++ b/src/combat/enemy.ts
+@@ -384,7 +384,7 @@ function handleEnemyDefeated(
+ ): void {
+   battle.enemy.aoeZone = null;
+   feedbacks.push({ type: 'wave_cleared', wave: battle.wave });
+-  if (battle.wave === 3) {
++  if (false) {
+     battle.outcome = 'victory';
+     feedbacks.push({ type: 'victory' });
+     return;

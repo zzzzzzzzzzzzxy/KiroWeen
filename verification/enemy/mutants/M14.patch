@@ -1,0 +1,12 @@
+diff --git a/src/combat/enemy.ts b/src/combat/enemy.ts
+index 1d62d34..ec4a279 100644
+--- a/src/combat/enemy.ts
++++ b/src/combat/enemy.ts
+@@ -872,6 +872,7 @@ export function tickBattle(
+           if (enemy.id === 'executioner') {
+             enemy.comboPatternIdx += 1;
+           }
++          registerDodge(battle, feedbacks);
+           enterStunned(battle, PARRY_STUN_MS, PARRY_VULN_MULT);
+           if (freeDischarge) {
+             resolveOverload(battle, OVERLOAD_BASE_DAMAGE, feedbacks);

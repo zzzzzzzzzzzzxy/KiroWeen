@@ -1,10 +1,11 @@
 ------------------------------ MODULE EnemyFSM ------------------------------
 (***************************************************************************)
 (* Formal model of src/combat/enemy.ts (Wave 1 penitent, Wave 2            *)
-(* shield_knight, Wave 3 executioner at commit 82e18fe).                   *)
+(* shield_knight, Wave 3 executioner, plus the M3 splice draft, dodge,     *)
+(* seam_arc and free overload rules, synced to commit 8a83e14).            *)
 (*                                                                         *)
-(* Models createBattle, applyPlayerActions, and tickBattle as atomic       *)
-(* synchronous steps matching JavaScript execution.                        *)
+(* Models createBattle, applyPlayerActions, tickBattle and chooseSplice    *)
+(* as atomic synchronous steps matching JavaScript execution.              *)
 (* See verification/enemy/MAPPING.md for line-by-line code correspondence. *)
 (***************************************************************************)
 EXTENDS Integers, Sequences, FiniteSets, TLC
@@ -37,8 +38,13 @@ CONSTANTS
   PARRY_STUN_MS,
   OVERLOAD_STUN_MS,
   SLASH_DAMAGE,
+  SAW_DAMAGE,
   RIP_DAMAGE,
   OVERLOAD_DAMAGE,
+  SEAM_ARC_DAMAGE,
+  SPLICE_HEAL_HP,
+  SPLICE_DODGE_CRIT_MULT,
+  SpliceIds,
   DtSet,
   ALLOW_MULTI_EVENT,
   MUTANT
@@ -55,7 +61,11 @@ ASSUME EXECUTIONER_AOE_DAMAGE > 0 /\ EXECUTIONER_MELEE_COMBO_COUNT = 2
 ASSUME PARRY_STUN_MS > OVERLOAD_STUN_MS /\ OVERLOAD_STUN_MS >= SHATTER_STUN_MS
 ASSUME DtSet \subseteq Nat \ {0}
 ASSUME ALLOW_MULTI_EVENT \in BOOLEAN
-ASSUME MUTANT \in {"none", "M1", "M2", "M3", "M4", "M5", "M6", "M7", "M8", "M9", "M10"}
+ASSUME SPLICE_HEAL_HP > 0 /\ SPLICE_DODGE_CRIT_MULT > 1
+ASSUME {"recoil_spring_boots", "charged_iron_maiden", "seam_arc_splice"} \subseteq SpliceIds
+ASSUME Cardinality(SpliceIds) >= 4
+ASSUME MUTANT \in {"none", "M1", "M2", "M3", "M4", "M5", "M6", "M7", "M8", "M9", "M10",
+                   "M11", "M12", "M13", "M14", "M15", "M16", "M17", "M18", "M19", "M20", "M21"}
 
 Min(a, b) == IF a < b THEN a ELSE b
 Max(a, b) == IF a > b THEN a ELSE b
@@ -78,14 +88,16 @@ SpecAttackIntervalMs(id) ==
 
 BaseDamage(ev) ==
   CASE ev = "slash"    -> SLASH_DAMAGE
+    [] ev = "saw"      -> SAW_DAMAGE
     [] ev = "rip"      -> RIP_DAMAGE
     [] ev = "overload" -> OVERLOAD_DAMAGE
+    [] ev = "seam_arc" -> SEAM_ARC_DAMAGE
     [] OTHER           -> 0
 
 ActionSeqs ==
-  { <<"slash">>, <<"rip">>, <<"overload">> }
+  { <<"slash">>, <<"saw">>, <<"rip">>, <<"overload">>, <<"seam_arc">> }
   \cup (IF ALLOW_MULTI_EVENT
-        THEN { <<"slash", "overload">>, <<"rip", "slash">> }
+        THEN { <<"slash", "overload">>, <<"rip", "slash">>, <<"saw", "rip">>, <<"seam_arc", "slash">> }
         ELSE {})
 
 VARIABLES
@@ -110,13 +122,28 @@ VARIABLES
   stunReason,
   windupResolved,
   aoeResolved,
+  windupStartedInRange,
+  equipped,
+  draftChoices,
+  dodgeCritReady,
   step
 
 vars == << wave, zombieHp, enemyId, hp, maxHp, shield, maxShield,
            phase, phaseElapsedMs, phaseDurationMs, aoeZone, vulnMult,
            healInterruptAccDmg, comboPatternIdx, outcome,
            meleeCooldownMs, healCooldownMs, distStep,
-           stunReason, windupResolved, aoeResolved, step >>
+           stunReason, windupResolved, aoeResolved,
+           windupStartedInRange, equipped, draftChoices, dodgeCritReady, step >>
+
+StepFlags == [ f \in DOMAIN step \ {"kind", "action", "isParrying"} |-> step[f] ]
+
+CheckView == << wave, zombieHp, enemyId, hp, maxHp, shield, maxShield,
+                phase, phaseElapsedMs, phaseDurationMs, aoeZone, vulnMult,
+                healInterruptAccDmg, comboPatternIdx, outcome,
+                meleeCooldownMs, healCooldownMs, distStep,
+                stunReason, windupResolved, aoeResolved,
+                IF phase = "windup_melee" THEN windupStartedInRange ELSE FALSE,
+                equipped, draftChoices, dodgeCritReady, StepFlags >>
 
 ChartView == << wave, zombieHp, enemyId, hp, shield, phase, phaseElapsedMs,
                 phaseDurationMs, aoeZone, vulnMult, healInterruptAccDmg,
@@ -133,7 +160,13 @@ NoStep == [
   preemptedHealOrMelee |-> FALSE,
   stunMutated |-> FALSE,
   mutatedAfterOutcome |-> FALSE,
-  isParrying |-> FALSE
+  isParrying |-> FALSE,
+  mutatedWhileDrafting |-> FALSE,
+  invalidChoose |-> FALSE,
+  chooseWrong |-> FALSE,
+  critMisuse |-> FALSE,
+  seamPhaseDrift |-> FALSE,
+  seamPhaseChanged |-> FALSE
 ]
 
 Init ==
@@ -158,52 +191,126 @@ Init ==
   /\ stunReason = "none"
   /\ windupResolved = FALSE
   /\ aoeResolved = FALSE
+  /\ windupStartedInRange = FALSE
+  /\ equipped = {}
+  /\ draftChoices = {}
+  /\ dodgeCritReady = FALSE
   /\ step = NoStep
+
+EquippedSet(st) == st.equipped
+BootsEquipped(st) == "recoil_spring_boots" \in EquippedSet(st)
+MaidenEquipped(st) == "charged_iron_maiden" \in EquippedSet(st)
+SeamArcEquipped(st) == "seam_arc_splice" \in EquippedSet(st)
+Drafting(st) == st.draftChoices # {}
+Pool(st) == SpliceIds \ EquippedSet(st)
+
+Cur == [
+  wave |-> wave,
+  zombieHp |-> zombieHp,
+  enemyId |-> enemyId,
+  hp |-> hp,
+  maxHp |-> maxHp,
+  shield |-> shield,
+  maxShield |-> maxShield,
+  phase |-> phase,
+  phaseElapsedMs |-> phaseElapsedMs,
+  phaseDurationMs |-> phaseDurationMs,
+  aoeZone |-> aoeZone,
+  vulnMult |-> vulnMult,
+  healInterruptAccDmg |-> healInterruptAccDmg,
+  comboPatternIdx |-> comboPatternIdx,
+  outcome |-> outcome,
+  meleeCooldownMs |-> meleeCooldownMs,
+  healCooldownMs |-> healCooldownMs,
+  distStep |-> distStep,
+  stunReason |-> stunReason,
+  windupResolved |-> windupResolved,
+  aoeResolved |-> aoeResolved,
+  windupStartedInRange |-> windupStartedInRange,
+  equipped |-> equipped,
+  draftChoices |-> draftChoices,
+  dodgeCritReady |-> dodgeCritReady
+]
+
+Ghost0 == [
+  stunMutated |-> FALSE,
+  missedHealInterrupt |-> FALSE,
+  invalidAoeOutcome |-> FALSE,
+  doubleWindup |-> FALSE,
+  invalidMeleeOutcome |-> FALSE,
+  preemptedHealOrMelee |-> FALSE,
+  critMisuse |-> FALSE,
+  seamPhaseDrift |-> FALSE,
+  seamPhaseChanged |-> FALSE
+]
+
+SpawnNext(st) ==
+  IF st.wave = 1 THEN
+    [st EXCEPT !.wave = 2,
+               !.enemyId = "shield_knight",
+               !.hp = SHIELD_KNIGHT_MAX_HP,
+               !.maxHp = SHIELD_KNIGHT_MAX_HP,
+               !.shield = SHIELD_KNIGHT_SHIELD,
+               !.maxShield = SHIELD_KNIGHT_SHIELD,
+               !.phase = "approaching",
+               !.phaseElapsedMs = 0,
+               !.phaseDurationMs = 0,
+               !.aoeZone = "null",
+               !.vulnMult = VULN_NORMAL,
+               !.healInterruptAccDmg = 0,
+               !.comboPatternIdx = 0,
+               !.meleeCooldownMs = SHIELD_KNIGHT_ATTACK_INTERVAL_MS,
+               !.healCooldownMs = NULL_CD,
+               !.distStep = 2,
+               !.stunReason = "none",
+               !.windupResolved = FALSE,
+               !.aoeResolved = FALSE,
+               !.windupStartedInRange = FALSE]
+  ELSE
+    [st EXCEPT !.wave = 3,
+               !.enemyId = "executioner",
+               !.hp = EXECUTIONER_MAX_HP,
+               !.maxHp = EXECUTIONER_MAX_HP,
+               !.shield = 0,
+               !.maxShield = 0,
+               !.phase = "approaching",
+               !.phaseElapsedMs = 0,
+               !.phaseDurationMs = 0,
+               !.aoeZone = "null",
+               !.vulnMult = VULN_NORMAL,
+               !.healInterruptAccDmg = 0,
+               !.comboPatternIdx = 0,
+               !.meleeCooldownMs = EXECUTIONER_ATTACK_INTERVAL_MS,
+               !.healCooldownMs = NULL_CD,
+               !.distStep = 2,
+               !.stunReason = "none",
+               !.windupResolved = FALSE,
+               !.aoeResolved = FALSE,
+               !.windupStartedInRange = FALSE]
 
 HandleEnemyDefeated(st) ==
   LET s0 == [st EXCEPT !.aoeZone = "null"]
-  IN IF s0.wave = 1 THEN
-       [s0 EXCEPT !.wave = 2,
-                  !.enemyId = "shield_knight",
-                  !.hp = SHIELD_KNIGHT_MAX_HP,
-                  !.maxHp = SHIELD_KNIGHT_MAX_HP,
-                  !.shield = SHIELD_KNIGHT_SHIELD,
-                  !.maxShield = SHIELD_KNIGHT_SHIELD,
-                  !.phase = "approaching",
-                  !.phaseElapsedMs = 0,
-                  !.phaseDurationMs = 0,
-                  !.aoeZone = "null",
-                  !.vulnMult = VULN_NORMAL,
-                  !.healInterruptAccDmg = 0,
-                  !.comboPatternIdx = 0,
-                  !.meleeCooldownMs = SHIELD_KNIGHT_ATTACK_INTERVAL_MS,
-                  !.healCooldownMs = NULL_CD,
-                  !.distStep = 2,
-                  !.stunReason = "none",
-                  !.windupResolved = FALSE,
-                  !.aoeResolved = FALSE]
-     ELSE IF s0.wave = 2 THEN
-       [s0 EXCEPT !.wave = 3,
-                  !.enemyId = "executioner",
-                  !.hp = EXECUTIONER_MAX_HP,
-                  !.maxHp = EXECUTIONER_MAX_HP,
-                  !.shield = 0,
-                  !.maxShield = 0,
-                  !.phase = "approaching",
-                  !.phaseElapsedMs = 0,
-                  !.phaseDurationMs = 0,
-                  !.aoeZone = "null",
-                  !.vulnMult = VULN_NORMAL,
-                  !.healInterruptAccDmg = 0,
-                  !.comboPatternIdx = 0,
-                  !.meleeCooldownMs = EXECUTIONER_ATTACK_INTERVAL_MS,
-                  !.healCooldownMs = NULL_CD,
-                  !.distStep = 2,
-                  !.stunReason = "none",
-                  !.windupResolved = FALSE,
-                  !.aoeResolved = FALSE]
-     ELSE
+  IN IF s0.wave = 3 /\ MUTANT # "M21" THEN
        [s0 EXCEPT !.outcome = "victory"]
+     ELSE
+       [s0 EXCEPT !.draftChoices = Pool(s0),
+                  !.dodgeCritReady = IF MUTANT = "M18" THEN s0.dodgeCritReady ELSE FALSE]
+
+RegisterDodge(st) ==
+  IF MUTANT = "M16" \/ BootsEquipped(st)
+  THEN [st EXCEPT !.dodgeCritReady = TRUE]
+  ELSE st
+
+Strike(st, ev) ==
+  LET consumes == st.dodgeCritReady /\ (ev # "saw" \/ MUTANT = "M17")
+      mult == IF consumes THEN SPLICE_DODGE_CRIT_MULT ELSE 1
+  IN [dmg |-> (BaseDamage(ev) * mult * st.vulnMult) \div 100,
+      ready |-> IF consumes THEN FALSE ELSE st.dodgeCritReady]
+
+ExpectedMelee(dist, started, parrying) ==
+  IF dist = 2 THEN (IF started THEN {"dodge"} ELSE {})
+  ELSE IF parrying THEN {"perfect_parry"}
+  ELSE {"zombie_hit"}
 
 StartHealCycleIfBroken(st, shieldBefore) ==
   IF shieldBefore > 0 /\ st.shield <= 0 /\ st.enemyId = "shield_knight" /\ st.healCooldownMs = NULL_CD THEN
@@ -225,7 +332,8 @@ StartWindupMelee(st) ==
              !.phaseElapsedMs = 0,
              !.phaseDurationMs = SpecWindupMs(st.enemyId),
              !.meleeCooldownMs = SpecAttackIntervalMs(st.enemyId),
-             !.windupResolved = FALSE]
+             !.windupResolved = FALSE,
+             !.windupStartedInRange = (st.distStep <= 1)]
 
 StartWindupAoe(st) ==
   [st EXCEPT !.phase = "windup_aoe",
@@ -282,6 +390,64 @@ AdvanceHealCooldown(st, stepMs) ==
   ELSE
     st
 
+OverloadHit(st) ==
+  LET dmg == (OVERLOAD_DAMAGE * st.vulnMult) \div 100
+      shieldBefore == st.shield
+      shieldDmg == Min(st.shield, dmg)
+      newShield == ClampZero(st.shield - shieldDmg)
+      remDmg == dmg - shieldDmg
+      newHp == ClampZero(st.hp - remDmg)
+      s1 == [st EXCEPT !.shield = newShield, !.hp = newHp]
+  IN IF newHp <= 0 THEN HandleEnemyDefeated(s1)
+     ELSE
+       LET s2 == StartHealCycleIfBroken(s1, shieldBefore)
+       IN IF s2.phase = "channel_heal" THEN
+            IF MUTANT = "M7" THEN
+              [s2 EXCEPT !.missedHealInterrupt = TRUE]
+            ELSE
+              LET s3 == [s2 EXCEPT !.healInterruptAccDmg = 0,
+                                   !.healCooldownMs = SHIELD_KNIGHT_HEAL_INTERVAL_MS]
+              IN EnterStunned(s3, OVERLOAD_STUN_MS, VULN_NORMAL, "overload")
+          ELSE IF s2.phase = "windup_aoe" /\ MUTANT = "M9" THEN
+            [EnterStunned(s2, OVERLOAD_STUN_MS, VULN_NORMAL, "overload")
+             EXCEPT !.aoeZone = "null", !.invalidAoeOutcome = TRUE]
+          ELSE
+            LET canStun == s2.phase \in {"approaching", "idle_ready", "windup_melee"}
+                           \/ (MUTANT = "M4" /\ s2.phase = "stunned")
+                stMut == s2.stunMutated \/ (s2.phase = "stunned" /\ canStun)
+            IN IF canStun THEN
+                 [EnterStunned(s2, OVERLOAD_STUN_MS, VULN_NORMAL, "overload")
+                  EXCEPT !.stunMutated = stMut]
+               ELSE
+                 s2
+
+SeamArc(st) ==
+  LET dmg == (SEAM_ARC_DAMAGE * st.vulnMult) \div 100
+      shieldBefore == st.shield
+      shieldDmg == Min(st.shield, dmg)
+      newShield == ClampZero(st.shield - shieldDmg)
+      remDmg == dmg - shieldDmg
+      hpDmg == Min(st.hp, remDmg)
+      newHp == ClampZero(st.hp - remDmg)
+      s1 == [st EXCEPT !.shield = newShield, !.hp = newHp]
+  IN IF newHp <= 0 THEN HandleEnemyDefeated(s1)
+     ELSE
+       LET s2 == StartHealCycleIfBroken(s1, shieldBefore)
+           acc == s2.healInterruptAccDmg + hpDmg
+           interrupted == s2.phase = "channel_heal" /\ acc >= SHIELD_KNIGHT_HEAL_INTERRUPT_DMG
+           s3 == IF s2.phase = "channel_heal" THEN
+                   IF interrupted THEN
+                     EnterIdleReadyOrApproach([s2 EXCEPT !.healInterruptAccDmg = 0,
+                                                         !.healCooldownMs = SHIELD_KNIGHT_HEAL_INTERVAL_MS])
+                   ELSE
+                     [s2 EXCEPT !.healInterruptAccDmg = acc]
+                 ELSE IF MUTANT = "M19" /\ s2.phase \in {"approaching", "idle_ready", "windup_melee"} THEN
+                   EnterStunned(s2, OVERLOAD_STUN_MS, VULN_NORMAL, "overload")
+                 ELSE
+                   s2
+       IN [s3 EXCEPT !.seamPhaseChanged = st.seamPhaseChanged \/ (s3.phase # st.phase),
+                     !.seamPhaseDrift = st.seamPhaseDrift \/ (s3.phase # st.phase /\ ~interrupted)]
+
 (***************************************************************************)
 (* applyPlayerActions(battle, events, zombie, _nowMs)                      *)
 (***************************************************************************)
@@ -289,6 +455,7 @@ RECURSIVE ActionLoop(_, _, _)
 ActionLoop(evs, i, st) ==
   IF i > Len(evs) THEN st
   ELSE IF MUTANT # "M6" /\ st.outcome # "ongoing" THEN st
+  ELSE IF MUTANT # "M11" /\ Drafting(st) THEN st
   ELSE
     LET ev == evs[i]
     IN IF ev \in {"slash", "saw", "rip"} THEN
@@ -301,9 +468,9 @@ ActionLoop(evs, i, st) ==
               ELSE ActionLoop(evs, i + 1, s1)
          ELSE IF ev = "rip" /\ st.shield > 0 THEN
            LET shieldBefore == st.shield
-               dmg == (BaseDamage(ev) * st.vulnMult) \div 100
-               newHp == ClampZero(st.hp - dmg)
-               s1 == [st EXCEPT !.shield = 0, !.hp = newHp]
+               sk == Strike(st, ev)
+               newHp == ClampZero(st.hp - sk.dmg)
+               s1 == [st EXCEPT !.shield = 0, !.hp = newHp, !.dodgeCritReady = sk.ready]
            IN IF newHp <= 0 THEN ActionLoop(evs, i + 1, HandleEnemyDefeated(s1))
               ELSE
                 LET s2 == StartHealCycleIfBroken(s1, shieldBefore)
@@ -313,10 +480,12 @@ ActionLoop(evs, i, st) ==
                     stMut == st.stunMutated \/ (s2.phase = "stunned" /\ MUTANT = "M4")
                 IN ActionLoop(evs, i + 1, [s3 EXCEPT !.stunMutated = stMut])
          ELSE
-           LET dmg == (BaseDamage(ev) * st.vulnMult) \div 100
+           LET sk == Strike(st, ev)
+               dmg == sk.dmg
                hpDmg == Min(st.hp, dmg)
                newHp == ClampZero(st.hp - dmg)
-               s1 == [st EXCEPT !.hp = newHp]
+               misuse == st.critMisuse \/ (ev = "saw" /\ st.dodgeCritReady /\ ~sk.ready)
+               s1 == [st EXCEPT !.hp = newHp, !.dodgeCritReady = sk.ready, !.critMisuse = misuse]
            IN IF newHp <= 0 THEN ActionLoop(evs, i + 1, HandleEnemyDefeated(s1))
               ELSE IF s1.phase = "channel_heal" THEN
                 LET acc == s1.healInterruptAccDmg + hpDmg
@@ -331,77 +500,36 @@ ActionLoop(evs, i, st) ==
                                      !.missedHealInterrupt = missed])
               ELSE
                 ActionLoop(evs, i + 1, s1)
+       ELSE IF ev = "seam_arc" THEN
+         IF SeamArcEquipped(st) THEN ActionLoop(evs, i + 1, SeamArc(st))
+         ELSE ActionLoop(evs, i + 1, st)
        ELSE IF ev = "overload" THEN
-         LET dmg == (BaseDamage(ev) * st.vulnMult) \div 100
-             shieldBefore == st.shield
-             shieldDmg == Min(st.shield, dmg)
-             newShield == ClampZero(st.shield - shieldDmg)
-             remDmg == dmg - shieldDmg
-             newHp == ClampZero(st.hp - remDmg)
-             s1 == [st EXCEPT !.shield = newShield, !.hp = newHp]
-         IN IF newHp <= 0 THEN ActionLoop(evs, i + 1, HandleEnemyDefeated(s1))
-            ELSE
-              LET s2 == StartHealCycleIfBroken(s1, shieldBefore)
-              IN IF s2.phase = "channel_heal" THEN
-                   IF MUTANT = "M7" THEN
-                     ActionLoop(evs, i + 1, [s2 EXCEPT !.missedHealInterrupt = TRUE])
-                   ELSE
-                     LET s3 == [s2 EXCEPT !.healInterruptAccDmg = 0,
-                                          !.healCooldownMs = SHIELD_KNIGHT_HEAL_INTERVAL_MS]
-                     IN ActionLoop(evs, i + 1, EnterStunned(s3, OVERLOAD_STUN_MS, VULN_NORMAL, "overload"))
-                 ELSE IF s2.phase = "windup_aoe" /\ MUTANT = "M9" THEN
-                   ActionLoop(evs, i + 1,
-                     [EnterStunned(s2, OVERLOAD_STUN_MS, VULN_NORMAL, "overload")
-                      EXCEPT !.aoeZone = "null", !.invalidAoeOutcome = TRUE])
-                 ELSE
-                   LET canStun == s2.phase \in {"approaching", "idle_ready", "windup_melee"}
-                                  \/ (MUTANT = "M4" /\ s2.phase = "stunned")
-                       stMut == s2.stunMutated \/ (s2.phase = "stunned" /\ canStun)
-                   IN IF canStun THEN
-                        ActionLoop(evs, i + 1,
-                          [EnterStunned(s2, OVERLOAD_STUN_MS, VULN_NORMAL, "overload")
-                           EXCEPT !.stunMutated = stMut])
-                      ELSE
-                        ActionLoop(evs, i + 1, s2)
+         ActionLoop(evs, i + 1, OverloadHit(st))
        ELSE
          ActionLoop(evs, i + 1, st)
 
+DraftMutated(st0, st1) ==
+  \/ st1.hp # st0.hp \/ st1.shield # st0.shield \/ st1.phase # st0.phase
+  \/ st1.phaseElapsedMs # st0.phaseElapsedMs \/ st1.phaseDurationMs # st0.phaseDurationMs
+  \/ st1.vulnMult # st0.vulnMult \/ st1.outcome # st0.outcome
+  \/ st1.wave # st0.wave \/ st1.enemyId # st0.enemyId
+  \/ st1.aoeZone # st0.aoeZone \/ st1.comboPatternIdx # st0.comboPatternIdx
+  \/ st1.zombieHp # st0.zombieHp \/ st1.draftChoices # st0.draftChoices
+  \/ st1.equipped # st0.equipped \/ st1.dodgeCritReady # st0.dodgeCritReady
+  \/ st1.meleeCooldownMs # st0.meleeCooldownMs \/ st1.healCooldownMs # st0.healCooldownMs
+
 ApplyPlayerActions ==
   \E evs \in ActionSeqs :
-    IF MUTANT # "M6" /\ outcome # "ongoing" THEN
+    IF (MUTANT # "M6" /\ outcome # "ongoing") \/ (MUTANT # "M11" /\ draftChoices # {}) THEN
       /\ step' = [NoStep EXCEPT !.kind = "actions_frozen", !.action = evs[1]]
       /\ UNCHANGED << wave, zombieHp, enemyId, hp, maxHp, shield, maxShield,
                       phase, phaseElapsedMs, phaseDurationMs, aoeZone, vulnMult,
                       healInterruptAccDmg, comboPatternIdx, outcome,
                       meleeCooldownMs, healCooldownMs, distStep,
-                      stunReason, windupResolved, aoeResolved >>
+                      stunReason, windupResolved, aoeResolved,
+                      windupStartedInRange, equipped, draftChoices, dodgeCritReady >>
     ELSE
-      LET st0 == [
-            wave |-> wave,
-            zombieHp |-> zombieHp,
-            enemyId |-> enemyId,
-            hp |-> hp,
-            maxHp |-> maxHp,
-            shield |-> shield,
-            maxShield |-> maxShield,
-            phase |-> phase,
-            phaseElapsedMs |-> phaseElapsedMs,
-            phaseDurationMs |-> phaseDurationMs,
-            aoeZone |-> aoeZone,
-            vulnMult |-> vulnMult,
-            healInterruptAccDmg |-> healInterruptAccDmg,
-            comboPatternIdx |-> comboPatternIdx,
-            outcome |-> outcome,
-            meleeCooldownMs |-> meleeCooldownMs,
-            healCooldownMs |-> healCooldownMs,
-            distStep |-> distStep,
-            stunReason |-> stunReason,
-            windupResolved |-> windupResolved,
-            aoeResolved |-> aoeResolved,
-            stunMutated |-> FALSE,
-            missedHealInterrupt |-> FALSE,
-            invalidAoeOutcome |-> FALSE
-          ]
+      LET st0 == Cur @@ Ghost0
           st1 == ActionLoop(evs, 1, st0)
           mutAfter == (outcome # "ongoing") /\
                       (st1.hp # hp \/ st1.shield # shield \/ st1.phase # phase
@@ -410,6 +538,7 @@ ApplyPlayerActions ==
                        \/ st1.vulnMult # vulnMult \/ st1.outcome # outcome
                        \/ st1.wave # wave \/ st1.enemyId # enemyId
                        \/ st1.aoeZone # aoeZone \/ st1.comboPatternIdx # comboPatternIdx)
+          mutDraft == (draftChoices # {}) /\ DraftMutated(st0, st1)
       IN /\ wave' = st1.wave
          /\ enemyId' = st1.enemyId
          /\ hp' = st1.hp
@@ -430,12 +559,20 @@ ApplyPlayerActions ==
          /\ stunReason' = st1.stunReason
          /\ windupResolved' = st1.windupResolved
          /\ aoeResolved' = st1.aoeResolved
+         /\ windupStartedInRange' = st1.windupStartedInRange
+         /\ equipped' = st1.equipped
+         /\ draftChoices' = st1.draftChoices
+         /\ dodgeCritReady' = st1.dodgeCritReady
          /\ step' = [NoStep EXCEPT !.kind = "actions",
                                    !.action = evs[1],
                                    !.stunMutated = st1.stunMutated,
                                    !.missedHealInterrupt = st1.missedHealInterrupt,
                                    !.invalidAoeOutcome = st1.invalidAoeOutcome,
-                                   !.mutatedAfterOutcome = mutAfter]
+                                   !.mutatedAfterOutcome = mutAfter,
+                                   !.mutatedWhileDrafting = mutDraft,
+                                   !.critMisuse = st1.critMisuse,
+                                   !.seamPhaseDrift = st1.seamPhaseDrift,
+                                   !.seamPhaseChanged = st1.seamPhaseChanged]
          /\ UNCHANGED << zombieHp >>
 
 (***************************************************************************)
@@ -443,7 +580,7 @@ ApplyPlayerActions ==
 (***************************************************************************)
 RECURSIVE TickLoop(_, _)
 TickLoop(remMs, st) ==
-  IF remMs <= 0 \/ (MUTANT # "M6" /\ st.outcome # "ongoing") THEN st
+  IF remMs <= 0 \/ (MUTANT # "M6" /\ st.outcome # "ongoing") \/ (MUTANT # "M11" /\ Drafting(st)) THEN st
   ELSE IF st.phase = "approaching" THEN
     IF st.enemyId = "executioner" /\ st.comboPatternIdx >= EXECUTIONER_MELEE_COMBO_COUNT THEN
       TickLoop(remMs, StartWindupAoe(st))
@@ -494,11 +631,16 @@ TickLoop(remMs, st) ==
              iv == SpecAttackIntervalMs(s0.enemyId)
              mdmg == SpecMeleeDamage(s0.enemyId)
              nextCombo == IF s0.enemyId = "executioner" THEN s0.comboPatternIdx + 1 ELSE s0.comboPatternIdx
+             expected == ExpectedMelee(s0.distStep, s0.windupStartedInRange, s0.isParrying)
          IN IF s0.distStep = 2 /\ MUTANT # "M3" THEN
-              LET s1 == [s0 EXCEPT !.comboPatternIdx = nextCombo,
-                                   !.meleeCooldownMs = iv,
-                                   !.windupResolved = TRUE,
-                                   !.doubleWindup = dup]
+              LET emitted == IF s0.windupStartedInRange THEN {"dodge"} ELSE {}
+                  inv == s0.invalidMeleeOutcome \/ (emitted # expected)
+                  s1a == [s0 EXCEPT !.comboPatternIdx = nextCombo,
+                                    !.meleeCooldownMs = iv,
+                                    !.windupResolved = TRUE,
+                                    !.doubleWindup = dup,
+                                    !.invalidMeleeOutcome = inv]
+                  s1 == IF s0.windupStartedInRange THEN RegisterDodge(s1a) ELSE s1a
               IN IF s1.enemyId = "executioner" THEN
                    TickLoop(newRem, EnterIdleReadyOrApproach(s1))
                  ELSE
@@ -506,15 +648,24 @@ TickLoop(remMs, st) ==
                                                !.phaseElapsedMs = 0,
                                                !.phaseDurationMs = iv])
             ELSE IF s0.isParrying THEN
-              LET inv == s0.invalidMeleeOutcome \/ (s0.distStep = 2)
-                  s1 == EnterStunned([s0 EXCEPT !.comboPatternIdx = nextCombo], PARRY_STUN_MS, VULN_PARRY, "parry")
-              IN TickLoop(newRem,
-                   [s1 EXCEPT !.windupResolved = TRUE,
-                              !.doubleWindup = dup,
-                              !.invalidMeleeOutcome = inv])
+              LET emitted == IF MUTANT = "M14" THEN {"perfect_parry", "dodge"} ELSE {"perfect_parry"}
+                  inv == s0.invalidMeleeOutcome \/ (emitted # expected)
+                  s1a == EnterStunned([s0 EXCEPT !.comboPatternIdx = nextCombo], PARRY_STUN_MS, VULN_PARRY, "parry")
+                  s1b == [s1a EXCEPT !.windupResolved = TRUE,
+                                     !.doubleWindup = dup,
+                                     !.invalidMeleeOutcome = inv]
+                  s1 == IF MUTANT = "M14" THEN RegisterDodge(s1b) ELSE s1b
+                  s2 == IF MaidenEquipped(s0) THEN OverloadHit(s1) ELSE s1
+                  restun == MUTANT = "M20" /\ MaidenEquipped(s0) /\ s2.outcome = "ongoing" /\ ~Drafting(s2)
+                  s3 == IF restun
+                        THEN [EnterStunned(s2, OVERLOAD_STUN_MS, VULN_NORMAL, "overload")
+                              EXCEPT !.stunMutated = TRUE]
+                        ELSE s2
+              IN TickLoop(newRem, s3)
             ELSE
               LET newZhp == ClampZero(s0.zombieHp - mdmg)
-                  inv == s0.invalidMeleeOutcome \/ (s0.distStep = 2) \/ s0.isParrying
+                  emitted == {"zombie_hit"}
+                  inv == s0.invalidMeleeOutcome \/ (emitted # expected)
               IN IF newZhp <= 0 THEN
                    [s0 EXCEPT !.zombieHp = newZhp,
                               !.outcome = "defeat",
@@ -536,7 +687,7 @@ TickLoop(remMs, st) ==
                                         !.doubleWindup = dup,
                                         !.invalidMeleeOutcome = inv]
                        s2 == IF s1.enemyId = "executioner" THEN EnterIdleReadyOrApproach(s1)
-                             ELSE IF s1.distStep < 2 THEN EnterIdleReady(s1)
+                             ELSE IF s1.distStep = 0 THEN EnterIdleReady(s1)
                              ELSE [s1 EXCEPT !.phase = "idle_ready",
                                              !.phaseElapsedMs = 0,
                                              !.phaseDurationMs = iv]
@@ -550,12 +701,17 @@ TickLoop(remMs, st) ==
          LET newRem == remMs - remaining
              hadZone == st.aoeZone = "active"
              hitPlayer == hadZone /\ st.inAoeZone /\ (MUTANT # "M9" \/ ~st.isParrying)
-             invAoe == st.invalidAoeOutcome \/ st.aoeResolved \/ (~hadZone) \/ (st.inAoeZone /\ ~hitPlayer)
+             emitted == (IF hitPlayer THEN {"zombie_hit"} ELSE {})
+                        \cup (IF hadZone /\ ~st.inAoeZone THEN {"dodge"} ELSE {})
+                        \cup (IF MUTANT = "M15" /\ hitPlayer THEN {"dodge"} ELSE {})
+             expected == IF st.inAoeZone THEN {"zombie_hit"} ELSE {"dodge"}
+             invAoe == st.invalidAoeOutcome \/ st.aoeResolved \/ (~hadZone) \/ (emitted # expected)
              newZhp == IF hitPlayer THEN ClampZero(st.zombieHp - EXECUTIONER_AOE_DAMAGE) ELSE st.zombieHp
-             s1 == [st EXCEPT !.aoeZone = "null",
-                              !.aoeResolved = TRUE,
-                              !.zombieHp = newZhp,
-                              !.invalidAoeOutcome = invAoe]
+             s1a == [st EXCEPT !.aoeZone = "null",
+                               !.aoeResolved = TRUE,
+                               !.zombieHp = newZhp,
+                               !.invalidAoeOutcome = invAoe]
+             s1 == IF "dodge" \in emitted THEN RegisterDodge(s1a) ELSE s1a
          IN IF newZhp <= 0 THEN
               [s1 EXCEPT !.outcome = "defeat"]
             ELSE
@@ -614,43 +770,16 @@ TickLoop(remMs, st) ==
 
 TickBattle ==
   \E dtMs \in DtSet, isParrying \in BOOLEAN, inAoeZone \in BOOLEAN :
-    IF MUTANT # "M6" /\ outcome # "ongoing" THEN
+    IF (MUTANT # "M6" /\ outcome # "ongoing") \/ (MUTANT # "M11" /\ draftChoices # {}) THEN
       /\ step' = [NoStep EXCEPT !.kind = "tick_frozen", !.isParrying = isParrying]
       /\ UNCHANGED << wave, zombieHp, enemyId, hp, maxHp, shield, maxShield,
                       phase, phaseElapsedMs, phaseDurationMs, aoeZone, vulnMult,
                       healInterruptAccDmg, comboPatternIdx, outcome,
                       meleeCooldownMs, healCooldownMs, distStep,
-                      stunReason, windupResolved, aoeResolved >>
+                      stunReason, windupResolved, aoeResolved,
+                      windupStartedInRange, equipped, draftChoices, dodgeCritReady >>
     ELSE
-      LET st0 == [
-            wave |-> wave,
-            zombieHp |-> zombieHp,
-            enemyId |-> enemyId,
-            hp |-> hp,
-            maxHp |-> maxHp,
-            shield |-> shield,
-            maxShield |-> maxShield,
-            phase |-> phase,
-            phaseElapsedMs |-> phaseElapsedMs,
-            phaseDurationMs |-> phaseDurationMs,
-            aoeZone |-> aoeZone,
-            vulnMult |-> vulnMult,
-            healInterruptAccDmg |-> healInterruptAccDmg,
-            comboPatternIdx |-> comboPatternIdx,
-            outcome |-> outcome,
-            meleeCooldownMs |-> meleeCooldownMs,
-            healCooldownMs |-> healCooldownMs,
-            distStep |-> distStep,
-            stunReason |-> stunReason,
-            windupResolved |-> windupResolved,
-            aoeResolved |-> aoeResolved,
-            isParrying |-> isParrying,
-            inAoeZone |-> inAoeZone,
-            doubleWindup |-> FALSE,
-            invalidMeleeOutcome |-> FALSE,
-            invalidAoeOutcome |-> FALSE,
-            preemptedHealOrMelee |-> FALSE
-          ]
+      LET st0 == Cur @@ Ghost0 @@ [isParrying |-> isParrying, inAoeZone |-> inAoeZone]
           st1 == TickLoop(dtMs, st0)
           mutAfter == (outcome # "ongoing") /\
                       (st1.zombieHp # zombieHp \/ st1.hp # hp \/ st1.phase # phase
@@ -658,8 +787,14 @@ TickBattle ==
                        \/ st1.phaseDurationMs # phaseDurationMs
                        \/ st1.vulnMult # vulnMult \/ st1.outcome # outcome
                        \/ st1.aoeZone # aoeZone \/ st1.comboPatternIdx # comboPatternIdx)
+          mutDraft == (draftChoices # {}) /\ DraftMutated(st0, st1)
       IN /\ zombieHp' = st1.zombieHp
+         /\ wave' = st1.wave
+         /\ enemyId' = st1.enemyId
          /\ hp' = st1.hp
+         /\ maxHp' = st1.maxHp
+         /\ shield' = st1.shield
+         /\ maxShield' = st1.maxShield
          /\ phase' = st1.phase
          /\ phaseElapsedMs' = st1.phaseElapsedMs
          /\ phaseDurationMs' = st1.phaseDurationMs
@@ -674,17 +809,23 @@ TickBattle ==
          /\ stunReason' = st1.stunReason
          /\ windupResolved' = st1.windupResolved
          /\ aoeResolved' = st1.aoeResolved
+         /\ windupStartedInRange' = st1.windupStartedInRange
+         /\ equipped' = st1.equipped
+         /\ draftChoices' = st1.draftChoices
+         /\ dodgeCritReady' = st1.dodgeCritReady
          /\ step' = [NoStep EXCEPT !.kind = "tick",
                                    !.doubleWindup = st1.doubleWindup,
                                    !.invalidMeleeOutcome = st1.invalidMeleeOutcome,
                                    !.invalidAoeOutcome = st1.invalidAoeOutcome,
                                    !.preemptedHealOrMelee = st1.preemptedHealOrMelee,
+                                   !.stunMutated = st1.stunMutated,
                                    !.mutatedAfterOutcome = mutAfter,
+                                   !.mutatedWhileDrafting = mutDraft,
                                    !.isParrying = isParrying]
-         /\ UNCHANGED << wave, enemyId, maxHp, shield, maxShield >>
 
 ZombieMove ==
   /\ outcome = "ongoing"
+  /\ draftChoices = {}
   /\ \E dz \in {0, 1, 2} :
        /\ dz # distStep
        /\ distStep' = dz
@@ -692,14 +833,65 @@ ZombieMove ==
        /\ UNCHANGED << wave, zombieHp, enemyId, hp, maxHp, shield, maxShield,
                        phase, phaseElapsedMs, phaseDurationMs, aoeZone, vulnMult,
                        healInterruptAccDmg, comboPatternIdx, outcome,
-                       meleeCooldownMs, healCooldownMs, stunReason, windupResolved, aoeResolved >>
+                       meleeCooldownMs, healCooldownMs, stunReason, windupResolved, aoeResolved,
+                       windupStartedInRange, equipped, draftChoices, dodgeCritReady >>
 
-Next == ApplyPlayerActions \/ TickBattle \/ ZombieMove
+ChooseSplice ==
+  \E sid \in SpliceIds :
+    LET isCandidate == sid \in draftChoices
+        accepted == outcome = "ongoing" /\ (isCandidate \/ MUTANT = "M12")
+        st0 == Cur
+        healed == IF MUTANT = "M13" THEN zombieHp ELSE Min(ZOMBIE_MAX_HP, zombieHp + SPLICE_HEAL_HP)
+        st1 == SpawnNext([st0 EXCEPT !.equipped = equipped \cup {sid},
+                                     !.draftChoices = {},
+                                     !.zombieHp = healed])
+        wrong == st1.zombieHp # Min(ZOMBIE_MAX_HP, zombieHp + SPLICE_HEAL_HP)
+                 \/ st1.phase # "approaching" \/ st1.distStep # 2
+                 \/ st1.wave # wave + 1 \/ st1.hp # st1.maxHp
+    IN IF ~accepted THEN
+         /\ step' = [NoStep EXCEPT !.kind = "choose_rejected"]
+         /\ UNCHANGED << wave, zombieHp, enemyId, hp, maxHp, shield, maxShield,
+                         phase, phaseElapsedMs, phaseDurationMs, aoeZone, vulnMult,
+                         healInterruptAccDmg, comboPatternIdx, outcome,
+                         meleeCooldownMs, healCooldownMs, distStep,
+                         stunReason, windupResolved, aoeResolved,
+                         windupStartedInRange, equipped, draftChoices, dodgeCritReady >>
+       ELSE
+         /\ wave' = st1.wave
+         /\ zombieHp' = st1.zombieHp
+         /\ enemyId' = st1.enemyId
+         /\ hp' = st1.hp
+         /\ maxHp' = st1.maxHp
+         /\ shield' = st1.shield
+         /\ maxShield' = st1.maxShield
+         /\ phase' = st1.phase
+         /\ phaseElapsedMs' = st1.phaseElapsedMs
+         /\ phaseDurationMs' = st1.phaseDurationMs
+         /\ aoeZone' = st1.aoeZone
+         /\ vulnMult' = st1.vulnMult
+         /\ healInterruptAccDmg' = st1.healInterruptAccDmg
+         /\ comboPatternIdx' = st1.comboPatternIdx
+         /\ outcome' = st1.outcome
+         /\ meleeCooldownMs' = st1.meleeCooldownMs
+         /\ healCooldownMs' = st1.healCooldownMs
+         /\ distStep' = st1.distStep
+         /\ stunReason' = st1.stunReason
+         /\ windupResolved' = st1.windupResolved
+         /\ aoeResolved' = st1.aoeResolved
+         /\ windupStartedInRange' = st1.windupStartedInRange
+         /\ equipped' = st1.equipped
+         /\ draftChoices' = st1.draftChoices
+         /\ dodgeCritReady' = st1.dodgeCritReady
+         /\ step' = [NoStep EXCEPT !.kind = "choose",
+                                   !.invalidChoose = ~isCandidate,
+                                   !.chooseWrong = wrong]
+
+Next == ApplyPlayerActions \/ TickBattle \/ ZombieMove \/ ChooseSplice
 
 Spec == Init /\ [][Next]_vars
 
 (***************************************************************************)
-(* Invariants (m2-plan.md section 4)                                       *)
+(* Invariants (m2-plan.md section 4 and m3-plan.md section 4)              *)
 (***************************************************************************)
 TypeOK ==
   /\ wave \in {1, 2, 3}
@@ -707,6 +899,10 @@ TypeOK ==
   /\ phase \in {"approaching", "idle_ready", "windup_melee", "windup_aoe", "channel_heal", "stunned", "vulnerable"}
   /\ outcome \in {"ongoing", "victory", "defeat"}
   /\ distStep \in {0, 1, 2}
+  /\ windupStartedInRange \in BOOLEAN
+  /\ dodgeCritReady \in BOOLEAN
+  /\ draftChoices \subseteq SpliceIds
+  /\ equipped \subseteq SpliceIds
 
 ResourcesInBounds ==
   /\ zombieHp \in 0..ZOMBIE_MAX_HP
@@ -739,5 +935,27 @@ VulnMultValid ==
   /\ (phase \notin {"stunned", "vulnerable"} => vulnMult = VULN_NORMAL)
 
 FrozenAfterOutcome == ~step.mutatedAfterOutcome
+
+DraftOnlyAfterWave12 ==
+  draftChoices # {} => (outcome = "ongoing" /\ wave \in {1, 2} /\ hp = 0)
+
+FrozenWhileDrafting == ~step.mutatedWhileDrafting
+
+EquippedValid ==
+  /\ ~step.invalidChoose
+  /\ Cardinality(equipped) = wave - 1
+  /\ draftChoices \cap equipped = {}
+
+ChooseSpliceEffect == ~step.chooseWrong
+
+CritReadyValid ==
+  /\ (dodgeCritReady => "recoil_spring_boots" \in equipped)
+  /\ (draftChoices # {} => ~dodgeCritReady)
+
+CritConsumedOnlyByHit == ~step.critMisuse
+
+SeamArcKeepsPhase == ~step.seamPhaseDrift
+
+SeamArcKeepsPhaseLiteral == ~step.seamPhaseChanged
 
 =============================================================================

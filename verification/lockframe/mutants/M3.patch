@@ -1,13 +1,13 @@
 diff --git a/src/core/timeline.ts b/src/core/timeline.ts
-index 766ffdb..d735178 100644
+index 35c7ac3..f127fe6 100644
 --- a/src/core/timeline.ts
 +++ b/src/core/timeline.ts
-@@ -14,7 +14,7 @@ export function thetaToT(theta: number, fpr: number): number {
+@@ -11,7 +11,7 @@ export function thetaToT(theta: number, fpr: number): number {
+ }
  
- /** FrameIndex = floor(T) 的正模：((floor(T) % fpr) + fpr) % fpr */
  export function frameIndexOf(T: number, fpr: number): number {
 -  return ((Math.floor(T) % fpr) + fpr) % fpr;
 +  return Math.floor(T) % fpr;
  }
  
- /** 区间 (a, b] 或 [b, a) 内 boundary + fpr·k 的越线记录，按时间顺序。
+ export function crossingLines(

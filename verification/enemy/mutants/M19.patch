@@ -1,0 +1,20 @@
+diff --git a/src/combat/enemy.ts b/src/combat/enemy.ts
+index 1d62d34..7720191 100644
+--- a/src/combat/enemy.ts
++++ b/src/combat/enemy.ts
+@@ -615,6 +615,15 @@ function resolveSeamArc(
+       battle.healCooldownMs = SHIELD_KNIGHT_HEAL_INTERVAL_MS;
+       enterIdleReadyOrApproach(battle, zombieX);
+     }
++    return;
++  }
++
++  if (
++    enemy.phase === 'approaching' ||
++    enemy.phase === 'idle_ready' ||
++    enemy.phase === 'windup_melee'
++  ) {
++    enterStunned(battle, OVERLOAD_STUN_MS, 1.0);
+   }
+ }
+ 

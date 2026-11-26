@@ -1,12 +1,13 @@
 diff --git a/src/combat/enemy.ts b/src/combat/enemy.ts
+index 1d62d34..7eb69f8 100644
 --- a/src/combat/enemy.ts
 +++ b/src/combat/enemy.ts
-@@ -681,7 +681,7 @@ export function tickBattle(
+@@ -840,7 +840,7 @@ export function tickBattle(
          remMs -= remaining;
          advanceHealCooldown(battle, remaining);
          const hitDist = enemy.x - zombie.x;
 -        if (hitDist > enemy.attackRangePx) {
 +        if (false && hitDist > enemy.attackRangePx) {
-           if (enemy.id === 'executioner') {
-             enemy.comboPatternIdx += 1;
-             battle.meleeCooldownMs = spec.attackIntervalMs;
+           if (enemy.windupStartedInRange) {
+             registerDodge(battle, feedbacks);
+           }

@@ -1,18 +1,20 @@
-# 敌人状态机形式化验证报告（Wave 1–3 全波次）
+# 敌人状态机形式化验证报告（Wave 1–3 全波次 + M3 选牌与贴片战斗效果）
 
-验证对象：`src/combat/enemy.ts` 的 `createBattle`、`applyPlayerActions`、`tickBattle` 敌人战斗状态机。
-代码版本：同步至提交 `68a3d5b`（在 `82e18fe` M2-T1/T2/T3 三波全状态机基础上完成 `M2-T5-Q1` 浮点容差最小修复）。
+验证对象：`src/combat/enemy.ts` 的 `createBattle`、`applyPlayerActions`、`tickBattle`、`chooseSplice` 敌人战斗状态机。
+代码版本：同步至提交 `8a83e14`（M3-T3；其中 `src/combat/` 最后改动是 M3-T2 `3a2682f`）。M2 基线是 `68a3d5b`。
 重跑：`npm run verify`（锁帧与敌人状态机一并检查）；`npm run verify -- --mutate-code` 会同时把每个突变补丁打到真实代码上验证。
 
 ## 结论
 
-1. **三波离散事件顺序性质全部成立**：在 TLA+/TLC 模型覆盖的全部可达状态空间内（1,452,929 个生成状态 / 77,180 个去重状态，耗时约 13 秒），HP/盾边界、近战蓄力单次三种结果、圣火红圈恰好爆燃一次且无视招架与紫电、`channel_heal` 打断完备性、`channel_heal` 与 `windup_melee` 不重叠、眩晕不叠加不刷新（含 G-17 `shatter`）、`vulnMult` 倍率约束（1.5 / 1.25 / 1.0）、`victory`/`defeat` 后状态冻结均成立；10 个故意改坏的突变体（`M1`–`M10`）在模型和真实代码补丁测试中均被抓到。
-2. **真实浮点一致性测试检出的 `M2-T5-Q1` 死循环已按用户裁定（方案 A）修复并全绿**：
-   验证阶段在 `82e18fe` 检出 `src/combat/enemy.ts` `tickBattle` 于 `computeLayout(1280, 720)` 和 `computeLayout(390, 844)` 真实视口尺寸下因 IEEE 754 浮点舍入在 `approaching` ↔ `idle_ready` 之间陷入死循环（`open-questions.md` `M2-T5-Q1`）。经用户裁定方案 A 后，已在提交 `68a3d5b` 引入 `DIST_EPS = 1e-9` 最小修复（不改战斗语义、不放宽验证性质、不改 spec）；修复后 `npm test`（100/100）、`npm run build` 与 `npm run verify` 全部通过。
+1. **没有发现现有代码违反性质。** 基线配置在 213,905 个去重状态（5,739,798 个生成状态，约 1.5 分钟）内，M2 的全部性质与 M3 新增的 7 条性质都成立；21 个故意改坏的变体（`M1`–`M21`）在模型和真实代码补丁上都被抓到。
+2. **发现一处 spec 自相矛盾，不是代码违反**：`m3-plan.md` §4 第 6 条“交界电弧不改变 `phase`”与 G-24“对吟唱回血累计满 40 就打断”字面冲突（`open-questions.md` `M3-T4-Q1`，待用户裁定）。代码按 G-24 实现，`enemy.test.ts` 第 54 条也是这样测的。字面版放在 `expected/SeamArcKeepsPhaseLiteral.cfg`，`npm run verify` 报 `note`；基线里检查的是不放松核心承诺的版本（见下文「`SeamArcKeepsPhase` 与字面版」）。
+3. **修正了 M2 模型的一处与代码不符**：非处刑官命中后，M2 模型写成 `distStep < 2` 进 `EnterIdleReady`，代码是 `hitDist <= engageDistPx`（`distStep = 0`）。已改成 `distStep = 0`，见 `MAPPING.md`。
+4. M2 的 `M2-T5-Q1` 浮点死循环修复（`DIST_EPS`）在 M3 代码里仍在，真实视口终止性检查继续通过。
 
-## 发现的反例（现有代码 Bug）
+## 发现的反例
 
-### 反例 1：`tickBattle` 在 `approaching` 与 `idle_ready` 之间浮点舍入死循环
+### 反例 1（M2 遗留，已修复）：`tickBattle` 在 `approaching` 与 `idle_ready` 之间浮点舍入死循环
+
 
 - **代码位置**：`src/combat/enemy.ts:601-647`（`tickBattle` 的 `approaching` 与 `idle_ready` 分支）。
 - **复现输入**：`computeLayout(1280, 720)` 下 `engageDistPx = 70.34939999999999`，取 `zombie.x = 268.8428787878788`、`enemy.x = zombie.x + engageDistPx + 0.5`、`dtMs = 16`（`computeLayout(390, 844)` 同样可触发，如 `zombie.x = 86.19886363636363`、`engageDistPx = 49.6485`）。
@@ -24,60 +26,98 @@
   5. 当 `remMs >= 5000` 时，`remMs - timeUsedMs === remMs`，`while` 循环永不终止；即使在普通 60fps 的 `dtMs = 16` 帧内，每轮仅扣减 `2.37e-13 ms`，需循环约 $6.75 \times 10^{13}$ 次才能结束，直接卡死页面。
 - **报告产物处理与修复状态**：在 `verification/enemy/conformance.test.ts` 中通过代理属性读取计数（上限 5000 次）忠实检出该违规并记入 `open-questions.md` `M2-T5-Q1`；按用户裁定方案 A 于提交 `68a3d5b` 在 `src/combat/enemy.ts` 引入 `DIST_EPS = 1e-9` 修复后，1280×720 与 390×844 真实视口终止性检查及 `npm test`（100/100）、`npm run verify` 已全部转绿。
 
-## 性质和结果（对照 `m2-plan.md` §4）
+### 预期反例（需要你判断）：`SeamArcKeepsPhaseLiteral`
 
-| 编号 | 性质名 | 大白话 | 坏了的后果 | 模型（Wave 1–3） | 真实代码 |
+`m3-plan.md` §4 第 6 条字面版“交界电弧不改变 `phase`”在模型里有 7 步反例：Wave 1 `overload` 击败教廷苦修者 → `chooseSplice('seam_arc_splice')` → `overload` 破盾（`stunned`）→ `tickBattle` 走完后进 `channel_heal` → `slash` 累计 `healInterruptAccDmg` → `seam_arc` 让它达到阈值，发 `heal_interrupted`，`phase` 变 `idle_ready`。这是 G-24 要求的行为，不是代码 bug。详见 `open-questions.md` `M3-T4-Q1`。
+
+## 性质和结果（对照 `m2-plan.md` §4 与 `m3-plan.md` §4）
+
+| 编号 | 性质名 | 大白话 | 坏了的后果 | 模型 | 真实代码 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| §4.1 | `ResourcesInBounds` | 僵尸和敌人的 `hp` 恒在 `[0, maxHp]`，`shield` 恒在 `[0, maxShield]` | 血量或护盾变负或溢出上限 | 成立 | 成立 |
-| §4.2 | `EnemyRightOfZombie` | 敌人恒在僵尸右侧：`enemy.x > zombie.x`（G-12） | 僵尸走穿敌人，攻击方向错乱 | 边界外（见下文） | 成立（`conformance.test.ts` 与 `enemy.test.ts`） |
-| §4.3 | `MeleeAtMostOnce` / `MeleeValidOutcome` | 每次 `windup_melee` 至多结算一次命中，且结果只能是命中扣血、完美弹反、射程外躲开之一 | 一次蓄力打两下，或者走出射程还掉血 | 成立 | 成立 |
-| §4.4 | `AoeExactOnce` | 地面圣火红圈一旦放下恰好爆燃一次；紫电与弹反不能取消，爆燃时圈内必掉 35 且无视 `isParrying` | 红圈被紫电取消、爆两次、或蓝区硬抗 | 成立 | 成立 |
-| §4.5 | `ChannelHealInterruptComplete` | `channel_heal` 累计实际 HP 伤害达 40 或受 `overload` 必打断，且离开后累计值归零 | 吟唱回血打不断，或残留旧伤害导致下次秒断 | 成立 | 成立 |
-| §4.6 | `HealMeleeNoOverlap` | `channel_heal` 与 `windup_melee` 不重叠，进行中不被后到点的冷却抢占 | 边吟唱回血边蓄力挥锤，或吟唱半途被直接打断切挥锤 | 成立 | 成立 |
-| §4.7 | `StunNoStackOrRefresh` / `VulnMultValid` | `stunned` 不叠加不刷新（含 `shatter` G-17）；`vulnMult` 只在弹反眩晕为 1.5、`vulnerable` 为 1.25、其余为 1.0 | 破盾或紫电把 1.5x 弹反易伤刷掉，或虚弱期/眩晕结束倍率错误 | 成立 | 成立 |
-| §4.8 | `FrozenAfterOutcome` | `outcome` 为 `victory` 或 `defeat` 后，`BattleState` 不再变化 | 结算后还在掉血或切状态 | 成立 | 成立 |
-| 活性 | `tickBattle` 有限步终止 | `tickBattle` 对真实布局坐标必须在有限步内返回 | 游戏帧死循环卡死页面 | 整数离散模型不覆盖 | **成立**（`82e18fe` 检出反例 1，`68a3d5b` 已修复） |
+| M2 §4.1 | `ResourcesInBounds` | 僵尸和敌人的 `hp` 恒在 `[0, maxHp]`，`shield` 恒在 `[0, maxShield]` | 血量或护盾变负或溢出上限 | 成立 | 成立 |
+| M2 §4.2 | `EnemyRightOfZombie` | 敌人恒在僵尸右侧：`enemy.x > zombie.x`（G-12） | 僵尸走穿敌人，攻击方向错乱 | 边界外（见下文） | 成立（`conformance.test.ts` 与 `enemy.test.ts`；`drafting` 期间不检查，敌人已死） |
+| M2 §4.3 | `MeleeAtMostOnce` | 每次 `windup_melee` 至多结算一次 | 一次蓄力打两下 | 成立 | 成立 |
+| M2 §4.3 / M3 §4.4 | `MeleeValidOutcome` | 每次 `windup_melee` 满条的结果只有四种：命中扣血（`zombie_hit`）、完美弹反（`perfect_parry`）、`dodge`（开始蓄力时在射程内、满条时不在）、开始蓄力时就不在射程内的落空（不发任何反馈）。`perfect_parry` 不带 `dodge` | 一次蓄力同时算弹反和躲开，或走出射程还掉血 | 成立 | 成立 |
+| M2 §4.4 / M3 §4.4 | `AoeExactOnce` | 地面圣火红圈恰好爆燃一次；圈内必掉 35 且无视 `isParrying`、不发 `dodge`；圈外只发 `dodge`；紫电与弹反取消不了 | 红圈被取消、爆两次、或圈内外结果错 | 成立 | 成立 |
+| M2 §4.5 | `ChannelHealInterruptComplete` | `channel_heal` 累计实际 HP 伤害达 40 或受 `overload` 必打断，离开后累计值归零 | 吟唱回血打不断，或残留旧伤害导致下次秒断 | 成立 | 成立 |
+| M2 §4.6 | `HealMeleeNoOverlap` | `channel_heal` 与 `windup_melee` 不重叠 | 边吟唱边蓄力，或吟唱被冷却抢占 | 成立 | 成立 |
+| M2 §4.7 / M3 §4.7 | `StunNoStackOrRefresh`、`VulnMultValid` | `stunned` 不叠加不刷新（含 `shatter` G-17、带电铁处女的免费紫电落在弹反 `stunned` 上，G-6、G-23）；`vulnMult` 只在弹反眩晕为 1.5、`vulnerable` 为 1.25、其余为 1.0 | 紫电或免费紫电把 1.5x 弹反易伤刷掉 | 成立 | 成立 |
+| M2 §4.8 | `FrozenAfterOutcome` | `victory` 或 `defeat` 后 `BattleState` 不再变化 | 结算后还在掉血或切状态 | 成立 | 成立 |
+| M3 §4.1 | `DraftOnlyAfterWave12`、`FrozenWhileDrafting` | `drafting` 只在 Wave 1 / 2 被击败后出现（此时 `outcome` 仍是 `ongoing`、敌人 `hp = 0`）；`drafting` 期间 `applyPlayerActions`、`tickBattle` 不改变 `BattleState` | Wave 3 击败后进选牌、选牌时敌人还在打人 | 成立 | 成立 |
+| M3 §4.2 | `EquippedValid` | `equipped` 无重复且数量等于 `wave - 1`（至多 2）；`chooseSplice` 只接受当前候选；候选与已装备不相交 | 同一张贴片装两次、点候选以外的 id 也生效 | 成立（抽牌抽象见下文） | 成立；「候选恰好 3 张互不重复」由 `roguelike.test.ts` 与 `conformance.test.ts` 的随机局 `checkDraftState` 覆盖 |
+| M3 §4.3 | `ChooseSpliceEffect` | `chooseSplice` 之后 `zombie.hp = min(maxHp, 原 hp + 30)`，下一名敌人在出场位置、`approaching`、满血 | 选牌不回血，或下一名敌人站在僵尸脸上 | 成立 | 成立 |
+| M3 §4.5 | `CritReadyValid`、`CritConsumedOnlyByHit` | `dodgeCritReady` 是布尔，天然至多 1 层；只有装备 `recoil_spring_boots` 才可能为真；进入 `drafting` 时清掉；只被实际命中的顺劈或逆向拔刀消耗，鬼畜电锯与空挥不消耗 | 蓄势平白出现，或被鬼畜电锯吃掉 | 成立 | 成立 |
+| M3 §4.6 | `SeamArcKeepsPhase` | 交界电弧不产生 `stunned`；`phase` 只会因 `channel_heal` 累计满阈值（G-24）而改变 | 交界电弧像紫电一样麻痹敌人 | 成立 | 成立 |
+| M3 §4.6 字面版 | `SeamArcKeepsPhaseLiteral` | 交界电弧从不改变 `phase` | — | **预期反例**（见上文） | — |
+| 活性 | `tickBattle` 有限步终止 | 对真实布局坐标必须在有限步内返回 | 游戏帧死循环卡死页面 | 整数离散模型不覆盖 | 成立（`conformance.test.ts` 的真实视口检查） |
 
-## 能失败才算数：突变体（`mutants/M1`–`M10`）
+### `SeamArcKeepsPhase` 与字面版
 
-每个突变体在模型中通过 `MUTANT` 开关（`mutants/M*.cfg`）验证，在真实代码中通过补丁（`mutants/M*.patch`）验证。
+`SeamArcKeepsPhase` 比字面版“从不改变 `phase`”多放行一种情况：`channel_heal` 里累计到阈值，发 `heal_interrupted`（G-24 自己写的）。除此以外任何 `phase` 变化（包括进 `stunned`）都违反它。这是我对两条规则的读法，不是用户裁定；是否改措辞见 `M3-T4-Q1`。
+
+### 抽牌的抽象
+
+`drawSpliceChoices` 的随机抽 3 张在模型里抽象成“候选 = 全部未装备贴片”（`Pool`），`ChooseSplice` 可以选其中任一张。任何一种抽法选中的 id 都在这个集合内。因此模型能检查“只接受候选”“装备不重复”“选后回血和刷怪”，不能检查“恰好 3 张”。后者由 `roguelike.test.ts` 与 `conformance.test.ts` 随机局里每次进入 `drafting` 时的 `checkDraftState` 覆盖。
+
+## 能失败才算数：突变体（`mutants/M1`–`M21`）
+
+每个突变体在模型中通过 `MUTANT` 开关（`mutants/M*.cfg`）验证，在真实代码中通过补丁（`mutants/M*.patch`）验证。`npm run check:mutants` 对全部 29 个补丁（敌人 21 个、锁帧 8 个）做 `git apply --check`，CI 里这一步现在必须通过。
 
 | 变体 | 改坏的地方 | 模型里违反的性质 | 一致性测试抓到的情况 |
 | :--- | :--- | :--- | :--- |
-| `M1` | 去掉 `enemy.hp` / `zombie.hp` 的 `Math.max(0, ...)` 下界钳位 | `ResourcesInBounds` | `enemy.hp out of bounds` |
+| `M1` | 去掉命中与 `overload` 的 `Math.max(0, ...)` 下界钳位 | `ResourcesInBounds` | `enemy.hp out of bounds` |
 | `M2` | `windup_melee` 命中后忘记把 `phase` 切回 `idle_ready` | `MeleeAtMostOnce` | `too many melee resolutions` |
-| `M3` | `windup_melee` 满条时忽略 `hitDist > attackRangePx` 检查 | `MeleeValidOutcome` | `melee resolved out of range` |
-| `M4` | `shatter` / `overload` 命中时去掉 `phase !== 'stunned'` 守卫，覆盖已有眩晕 | `StunNoStackOrRefresh` | `stun stacked or refreshed` |
+| `M3` | `windup_melee` 满条时忽略 `hitDist > attackRangePx` 检查 | `MeleeValidOutcome` | `melee resolved out of range`、`dodge` 追踪 |
+| `M4` | `shatter` / `overload` 命中时去掉 `phase !== 'stunned'` 守卫 | `StunNoStackOrRefresh` | `stun stacked or refreshed` |
 | `M5` | `stunned` 结束时忘记重置 `vulnMult = 1.0` | `VulnMultValid` | `bad vulnMult in approaching` |
 | `M6` | 去掉 `applyPlayerActions` 与 `tickBattle` 开头的 `outcome !== 'ongoing'` 守卫 | `FrozenAfterOutcome` | `mutated after victory/defeat` |
 | `M7` | `channel_heal` 期间收到伤害或紫电时漏掉打断判定 | `ChannelHealInterruptComplete` | `healInterruptAccDmg failed to interrupt` |
 | `M8` | `channel_heal` 期间 `meleeCooldownMs` 归零时提前抢占切入 `windup_melee` | `HealMeleeNoOverlap` | `channel_heal preempted before completion` |
-| `M9` | `overload` 错误取消 `windup_aoe` 并清掉 `aoeZone`（且模型同时检查招架不可挡） | `AoeExactOnce` | `windup_aoe cancelled by player action` |
+| `M9` | `overload` 错误取消 `windup_aoe` 并清掉 `aoeZone` | `AoeExactOnce` | `windup_aoe cancelled by player action` |
 | `M10` | `startVulnerable` 忘记设置 `vulnMult = 1.25` | `VulnMultValid` | `bad vulnMult in vulnerable (1)` |
+| `M11` | 去掉 `applyPlayerActions` 与 `tickBattle` 里的 `isDrafting` 守卫 | `FrozenWhileDrafting` | `mutated while drafting`、选牌重放用例 |
+| `M12` | `chooseSplice` 不再检查 id 在 `draftChoices` 里 | `EquippedValid` | `chooseSplice accepted ... outside the candidates`、选牌重放用例 |
+| `M13` | `chooseSplice` 漏掉 `healZombie(SPLICE_HEAL_HP)` | `ChooseSpliceEffect` | `zombie.hp ... wanted ...` |
+| `M14` | 完美弹反时也 `registerDodge` | `MeleeValidOutcome` | 弹反追踪里 `perfect_parry` 后多出 `dodge` |
+| `M15` | 红圈命中僵尸时也 `registerDodge` | `AoeExactOnce` | 红圈追踪里 `zombie_hit` 后多出 `dodge` |
+| `M16` | `registerDodge` 不再要求装备 `recoil_spring_boots` | `CritReadyValid` | `dodgeCritReady without recoil_spring_boots` |
+| `M17` | 鬼畜电锯也消耗 `dodgeCritReady` | `CritConsumedOnlyByHit` | `dodgeCritReady consumed by a non slash/rip action` |
+| `M18` | `handleEnemyDefeated` 进入 `drafting` 时不清 `dodgeCritReady` | `CritReadyValid` | `dodgeCritReady kept while drafting` |
+| `M19` | 交界电弧像紫电一样让敌人进 `stunned` | `SeamArcKeepsPhase` | `seam_arc stunned the enemy` |
+| `M20` | 带电铁处女的免费紫电之后再 `enterStunned`（在弹反 `stunned` 上刷新） | `StunNoStackOrRefresh` | 免费紫电追踪里 `phaseElapsedMs` / 时长不对 |
+| `M21` | Wave 3 击败后也进 `drafting`，不发 `victory` | `DraftOnlyAfterWave12` | 选牌重放用例里 `victory` 缺失 |
 
 ## 工具和为什么选它
 
-- **TLA+ / TLC v1.7.4**（`tla2tools.jar`，sha256 见 `verification/tools.lock`），Java 21：敌人状态机核心风险是动作批处理（`applyPlayerActions`）、帧步进循环（`tickBattle` 的 `while (remMs > 0)`）与冷却调度、二连重锤→红圈→虚弱循环、僵尸移动交错时的离散状态转移，用 TLC 穷举所有合法交错顺序最直接。
+- **TLA+ / TLC v1.7.4**（`tla2tools.jar`，sha256 见 `verification/tools.lock`），Java 21：敌人状态机核心风险是动作批处理（`applyPlayerActions`）、帧步进循环（`tickBattle` 的 `while (remMs > 0)`）、冷却调度、二连重锤→红圈→虚弱循环、选牌暂停与僵尸移动交错时的离散状态转移，用 TLC 穷举所有合法交错顺序最直接。
 - **一致性测试 `verification/enemy/conformance.test.ts`（Vitest）**：分三部分：
-  1. **模型迹回放（model-trace replay）**：将 `EnemyFSM.tla` 的 Wave 1–3 代表路径（含 `deflect`、`shatter`、G-17 不叠加、回血打断、不重叠、二连锤弹反接续、红圈无视招架/紫电、压线命中、`1.25x` 虚弱与三波通关冻结）逐拍在真实 `src/combat/enemy.ts` 上重放。
-  2. **400 组随机序列（每组 200 步）**：在整数坐标战场测试全部 §4 性质与 `enemy.x > zombie.x`。
-  3. **真实视口浮点终止性检查**：使用 `computeLayout(1280, 720)` 与 `computeLayout(390, 844)` 检测 `tickBattle` 循环读取次数上限（`82e18fe` 捕捉到反例 1，`68a3d5b` 修复后通过）。
+  1. **模型迹回放（model-trace replay）**：Wave 1–3 代表路径（含 `deflect`、`shatter`、G-17 不叠加、回血打断、二连锤弹反接续、红圈无视招架、`1.25x` 虚弱、三波通关冻结），加 M3 三条：选牌冻结与 `chooseSplice` 回血刷怪、`dodge` 与蓄势、交界电弧与免费紫电。
+  2. **400 组随机序列（每组 200 步）**：全部 §4 性质，加选牌后检查（`pickAndCheck`）、`drafting` 期间动作与 tick 不改状态、不在候选里的 id 不生效、`checkDraftState`（`drafting` 只在 Wave 1 / 2、候选 3 张互不重复未装备、装备无重复、`dodgeCritReady` 前提）、交界电弧不进 `stunned`、蓄势只被顺劈与逆向拔刀消耗。
+  3. **真实视口浮点终止性检查**：`computeLayout(1280, 720)` 与 `computeLayout(390, 844)`。
 
 ## 范围与边界（验证了什么，没验证什么）
 
 **模型的边界（`baseline.cfg`）：**
 
-- 阶段范围：Wave 1 教廷苦修者（`penitent`）、Wave 2 圣银重盾卫（`shield_knight`）与 Wave 3 断头台处刑官（`executioner`），覆盖全部 7 种 `EnemyPhase`（`approaching`、`idle_ready`、`windup_melee`、`windup_aoe`、`channel_heal`、`stunned`、`vulnerable`）。
-- 数值缩放：`ZOMBIE_MAX_HP = 50`、`PENITENT_MAX_HP = 12`、`SHIELD_KNIGHT_MAX_HP = 16`、`SHIELD_KNIGHT_SHIELD = 8`、`EXECUTIONER_MAX_HP = 24`、`DEFLECT_DAMAGE = 1`、`HEAL_INTERRUPT_DMG = 8`、`EXECUTIONER_AOE_DAMAGE = 35`；动作伤害 `4 / 8 / 12` 使 `1.0x / 1.25x / 1.5x` 均为整数；时间参数缩为 `DtSet = {1, 2, 3}`、`WINDUP = 2`、`INTERVAL = 2 / 0`、`HEAL_INTERVAL = 3`、`HEAL_DURATION = 2`、`AOE_WINDUP = 2`、`VULNERABLE = 2`、`PARRY_STUN = 2`、`OVERLOAD_STUN = 1`、`SHATTER_STUN = 1`，保留单帧跨越多阶段与眩晕时长顺序。
-- 全状态空间：1,452,929 个生成状态，77,180 个去重状态，TLC 耗时约 13 秒。
+- 阶段范围：Wave 1 `penitent`、Wave 2 `shield_knight`、Wave 3 `executioner`，7 种 `EnemyPhase`，外加选牌（`draftChoices` 非空）。
+- 数值缩放：`ZOMBIE_MAX_HP = 50`、`PENITENT_MAX_HP = 12`、`SHIELD_KNIGHT_MAX_HP = 16`、`SHIELD_KNIGHT_SHIELD = 8`、`EXECUTIONER_MAX_HP = 24`、`DEFLECT_DAMAGE = 1`、`HEAL_INTERRUPT_DMG = 8`、`EXECUTIONER_AOE_DAMAGE = 35`；动作伤害 `SLASH = SAW = SEAM_ARC = 4`、`RIP = 8`、`OVERLOAD = 12`，`SPLICE_HEAL_HP = 20`、`SPLICE_DODGE_CRIT_MULT = 3`；时间参数缩为 `DtSet = {1, 2, 3}` 等，同 M2。
+- 贴片范围：`SpliceIds` 只放 4 个：有敌人侧效果的 `recoil_spring_boots`（蓄势）、`charged_iron_maiden`（免费紫电）、`seam_arc_splice`（交界电弧），加 `double_edge_saw` 当没有敌人侧效果的代表。
+- 状态数：5,739,798 个生成状态，213,905 个去重状态，TLC 约 1.5 分钟。折叠视图 `CheckView` 去掉不影响不变量的 `step.kind`、`step.action`、`step.isParrying`，且只在 `windup_melee` 时区分 `windupStartedInRange`；不折叠是约 147 万去重状态、约 12 分钟。
+- 事件序列：单事件 `slash`、`saw`、`rip`、`overload`、`seam_arc`，两事件组合 `slash+overload`、`rip+slash`、`saw+rip`、`seam_arc+slash`。
 
 **不覆盖（及由谁覆盖）：**
 
-- **连续像素距离与 `enemy.x > zombie.x`（§4.2）**：离散模型把 `enemy.x - zombie.x` 抽象为 `distStep \in {0, 1, 2}`，把红圈命中抽象为 `inAoeZone \in BOOLEAN`，不建模连续坐标、`enforcePushback`、`centerX ± halfWidth` 浮点边界与 `resizeBattle`。该部分由 `src/combat/enemy.test.ts` 与 `verification/enemy/conformance.test.ts` 覆盖（依赖 `layout.ts` 保证 `xMax <= enemySpawnX - 0.35 * Hz`）。
-- **浮点舍入误差**：模型使用精确整数，不建模 IEEE 754 浮点运算——反例 1 正是在真实浮点一致性测试中被抓出的。
-- **`main.ts` 表现层与 `game-state.ts` 降热接线**：不在战斗状态机模型内。
+- **连续像素距离与 `enemy.x > zombie.x`（M2 §4.2）**：离散模型把距离抽象为 `distStep`，红圈命中抽象为 `inAoeZone`，不建模坐标、`enforcePushback`、`resizeBattle`。由 `enemy.test.ts` 与 `conformance.test.ts` 覆盖。
+- **贴片伤害数值**：`ripDamageMult`（倒刺夺魂钩 ×2）、`highHeatDamageMult` 与 `heat`（超导尸油）、`ripHealHp`（倒刺夺魂钩回血）、`zombie.heat`。这些只改数值，不改状态机结构；模型里没有 `barbed_soul_hook` 与 `superconduct_oil`。由 `enemy.test.ts` 第 40、61 条等和 `conformance.test.ts` 随机局里的 HP 上下界检查覆盖。
+- **`drawSpliceChoices` 的随机性与候选数量**：见「抽牌的抽象」。
+- **浮点舍入误差**：模型使用精确整数；反例 1 就是在真实浮点测试中被抓出的。
+- **`main.ts` 表现层与 `game-state.ts` 降热、设定热量接线**：不在战斗状态机模型内。
+- **`perfect_parry` 反馈里 `setHeat` 与 `heatDelta` 的数值**：模型只区分“发了免费紫电”，不看热量；由 `enemy.test.ts` 与本文件的免费紫电重放用例覆盖。
+- **`windupStartedInRange` 为假的落空**：模型和代码里开始蓄力前都先判距离，该分支实际不可达（`M3` 补丁因此靠 `dodge` 反馈被抓）。
 
-## 状态图（Wave 1–3）
+## 状态图（Wave 1–3，M2 基线 `68a3d5b`，M3 未重画）
+
+**这张图没有按 M3 重画**：本机没有 `/statechart` 工具。图上没有选牌（`drafting`）、`dodge`、蓄势、交界电弧和免费紫电。`chart.cfg` 已补上新常量，TLC 能跑通（455 个去重状态，在 500 状态预算内），下次有工具时直接重画。下面是 M2 基线的图。
 
 `chart.mmd` 由状态图工具基于 `chart.cfg`（含 `VIEW ChartView`，396 个去重状态，在 500 状态预算内）与 `chart.view.mjs` 生成。
 
@@ -177,5 +217,5 @@ stateDiagram-v2
 ```sh
 npm run verify                  # 运行锁帧 + 敌人状态机全部验证
 npm run verify -- --quick       # 跳过耗时较长的锁帧 hits.cfg，仍跑全部敌人验证
-npm run verify -- --mutate-code # 同时把 M1–M10 补丁打到 src/ 验证能抓到（需工作区干净）
+npm run verify -- --mutate-code # 同时把 M1–M21 补丁打到 src/ 验证能抓到（需工作区干净）
 ```

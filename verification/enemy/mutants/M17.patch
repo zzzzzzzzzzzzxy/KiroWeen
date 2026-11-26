@@ -1,0 +1,13 @@
+diff --git a/src/combat/enemy.ts b/src/combat/enemy.ts
+index 1d62d34..1ffed26 100644
+--- a/src/combat/enemy.ts
++++ b/src/combat/enemy.ts
+@@ -521,7 +521,7 @@ function strikeDamage(
+   if (ev.type === 'rip') {
+     damage *= mods.ripDamageMult;
+   }
+-  if (ev.type !== 'saw' && battle.dodgeCritReady) {
++  if (battle.dodgeCritReady) {
+     damage *= SPLICE_DODGE_CRIT_MULT;
+     battle.dodgeCritReady = false;
+   }

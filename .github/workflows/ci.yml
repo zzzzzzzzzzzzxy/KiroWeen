@@ -26,7 +26,6 @@ jobs:
       - name: Build
         run: npm run build
       - name: Mutant patches apply
-        continue-on-error: true
         run: npm run check:mutants
 
   verify:

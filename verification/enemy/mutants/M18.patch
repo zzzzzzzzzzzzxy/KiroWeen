@@ -1,0 +1,12 @@
+diff --git a/src/combat/enemy.ts b/src/combat/enemy.ts
+index 1d62d34..abfe992 100644
+--- a/src/combat/enemy.ts
++++ b/src/combat/enemy.ts
+@@ -389,7 +389,6 @@ function handleEnemyDefeated(
+     feedbacks.push({ type: 'victory' });
+     return;
+   }
+-  battle.dodgeCritReady = false;
+   battle.draftChoices = drawSpliceChoices(
+     battle.equipped,
+     battleRngs.get(battle) ?? Math.random,

@@ -1,0 +1,12 @@
+diff --git a/src/combat/enemy.ts b/src/combat/enemy.ts
+index 1d62d34..14d9aaf 100644
+--- a/src/combat/enemy.ts
++++ b/src/combat/enemy.ts
+@@ -932,6 +932,7 @@ export function tickBattle(
+             damage: EXECUTIONER_AOE_DAMAGE,
+             source: 'aoe',
+           });
++          registerDodge(battle, feedbacks);
+           if (battle.zombie.hp <= 0) {
+             battle.outcome = 'defeat';
+             feedbacks.push({ type: 'defeat' });

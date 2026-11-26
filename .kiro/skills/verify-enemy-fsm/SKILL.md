@@ -5,28 +5,29 @@ description: Check changes to the Necro-Jockey enemy combat state machine (creat
 
 # Verify the enemy FSM
 
-The enemy combat state machine in `src/combat/enemy.ts` governs wave progression, melee windup resolution, perfect parry vs overload stun rules, vulnerability multipliers, shield/heal interruption, AoE detonation, and post-outcome freeze. A TLA+ model (`verification/enemy/EnemyFSM.tla`) checks all discrete interleavings of `applyPlayerActions`, `tickBattle`, and zombie distance changes within finite scaled bounds. A conformance suite (`verification/enemy/conformance.test.ts`) replays model traces and random seeded sessions on the real TypeScript code, including real floating-point layout coordinates. Read `verification/enemy/REPORT.md` for properties, bounds, findings, and what is excluded, and `verification/enemy/MAPPING.md` for line-by-line code mapping.
+The enemy combat state machine in `src/combat/enemy.ts` governs wave progression, the splice draft between waves (`drafting`, `chooseSplice`), melee windup resolution, `dodge` and `dodgeCritReady`, perfect parry vs overload stun rules, the free overload of `charged_iron_maiden`, `seam_arc` damage, vulnerability multipliers, shield/heal interruption, AoE detonation, and post-outcome freeze. A TLA+ model (`verification/enemy/EnemyFSM.tla`) checks all discrete interleavings of `applyPlayerActions`, `tickBattle`, `chooseSplice`, and zombie distance changes within finite scaled bounds. A conformance suite (`verification/enemy/conformance.test.ts`) replays model traces and random seeded sessions on the real TypeScript code, including real floating-point layout coordinates. Read `verification/enemy/REPORT.md` for properties, bounds, findings, and what is excluded, and `verification/enemy/MAPPING.md` for line-by-line code mapping.
 
 ## Coverage record
 
-Sync commit: `68a3d5b` (M2-T1 + M2-T2 + M2-T3, all 3 waves + `M2-T5-Q1` `DIST_EPS` float-tolerance fix). At this commit the full 3-wave model and conformance suite were confirmed against `src/combat/enemy.ts` and `src/combat/combat-config.ts`.
+Sync commit: `8a83e14` (M3-T3; `src/combat/` last changed in M3-T2 `3a2682f`). At this commit the model, the 21 mutants and the conformance suite were confirmed against `src/combat/enemy.ts` and `src/combat/combat-config.ts`. The previous sync was `68a3d5b` (M2).
 
 | File | Covered | What the verification relies on |
 | :--- | :--- | :--- |
-| `src/combat/enemy.ts` | `createBattle`, `applyPlayerActions`, `tickBattle` | phase transition order across Wave 1–3, `while (remMs > 0)` loop semantics, HP/shield clamping, `deflect`/`shatter`, `channel_heal` interrupt & melee non-overlap, `windup_aoe` unparryable/overload-proof detonation & `vulnerable` `1.25x`, stun non-stacking, `vulnMult` rules, post-outcome freeze; `resizeBattle` is coordinate scaling only |
-| `src/combat/combat-config.ts` | combat constants | relative durations (`PARRY_STUN_MS > OVERLOAD_STUN_MS >= SHATTER_STUN_MS`), damage/HP/shield/threshold/combo values |
+| `src/combat/enemy.ts` | `createBattle`, `applyPlayerActions`, `tickBattle`, `chooseSplice`, `isDrafting` | phase transition order across Wave 1–3, `while (remMs > 0)` loop semantics, HP/shield clamping, `deflect`/`shatter`, `channel_heal` interrupt & melee non-overlap, `windup_aoe` detonation & `vulnerable` `1.25x`, stun non-stacking (including the free overload on a parry stun), `vulnMult` rules, `drafting` freeze, `chooseSplice` heal and spawn, `dodge` (`windupStartedInRange`), `dodgeCritReady` rules, `seam_arc` never stuns, post-outcome freeze; `resizeBattle` is coordinate scaling only |
+| `src/combat/combat-config.ts` | combat constants | relative durations (`PARRY_STUN_MS > OVERLOAD_STUN_MS >= SHATTER_STUN_MS`), damage/HP/shield/threshold/combo values, `SPLICE_HEAL_HP`, `SPLICE_DODGE_CRIT_MULT` |
+| `src/combat/roguelike.ts` | only the contract of `drawSpliceChoices` (3 distinct unequipped ids) and `computeModifiers` flags (`seamArcEnabled`, `parryAutoDischarge`) | the model abstracts the draw; `roguelike.test.ts` and `checkDraftState` in the conformance suite check it. Damage multipliers and heat (`ripDamageMult`, `highHeatDamageMult`, `ripHealHp`) are not modeled |
 | `src/render/layout.ts` | `computeLayout` | `attackRangePx`, `enemySpawnX`, and `xMax <= enemySpawnX - 0.35 * Hz` so `enemy.x > zombie.x` holds after `enforcePushback` |
 
 ## Does my change touch the verified code?
 
 ```sh
-git diff 68a3d5b -- src/combat/enemy.ts src/combat/combat-config.ts src/render/layout.ts
+git diff 8a83e14 -- src/combat/enemy.ts src/combat/combat-config.ts src/combat/roguelike.ts src/render/layout.ts
 ```
 
 No output means the verification still matches the covered code. If there is output, read each hunk and classify it:
 
 - **No effect on the FSM**: comments, formatting, or UI-only layout fields that do not alter `attackRangePx`, `enemySpawnX`, `xMin`, or `xMax`. Run `npm run verify -- --quick` once to confirm.
-- **The code changed shape**: a new wave/phase (`shield_knight`, `executioner`, `channel_heal`, `windup_aoe`, `vulnerable`), reordered branches, changed `vulnMult` or stun guard, or altered `while (remMs > 0)` behavior. Update `verification/enemy/EnemyFSM.tla`, `verification/enemy/MAPPING.md`, mutants, and `verification/enemy/conformance.test.ts` before relying on results, then run `npm run verify`.
+- **The code changed shape**: a new wave, phase, feedback or splice effect (`drafting`, `dodge`, `dodgeCritReady`, `seam_arc`, free overload), reordered branches, changed `vulnMult` or stun guard, or altered `while (remMs > 0)` behavior. Update `verification/enemy/EnemyFSM.tla`, `verification/enemy/MAPPING.md`, mutants, and `verification/enemy/conformance.test.ts` before relying on results, then run `npm run verify`.
 - **A property or spec rule changed on purpose**: update the invariant and record the old wording, new wording, and spec/issue reference in `verification/enemy/REPORT.md`.
 
 ## Run the check
@@ -35,12 +36,14 @@ No output means the verification still matches the covered code. If there is out
 npm run verify                  # lock-frame + enemy FSM TLC baseline, mutants, and conformance tests
 npm run verify -- --quick       # skips the slow lock-frame hits.cfg, runs all enemy FSM checks
 npm run verify -- --mutate-code # also applies mutants/M*.patch to src/ and expects conformance tests to catch each break (requires clean src/)
+npm run check:mutants           # every mutants/*.patch must still git apply --check; CI runs this and it must pass
 ```
 
-Requires Java 11+ and `verification/.tools/tla2tools.jar` pinned in `verification/tools.lock`.
+Requires Java 11+ and `verification/.tools/tla2tools.jar` pinned in `verification/tools.lock`. The enemy baseline takes about 1.5 minutes. TLC runs with `VIEW CheckView`, which folds states that differ only in `step.kind`, `step.action`, `step.isParrying` or an unread `windupStartedInRange`.
 
 ## How to read results and separate real bugs from modeling errors
 
+- `note  enemy/SeamArcKeepsPhaseLiteral: counterexample found as expected`: not a failure. `m3-plan.md` §4 item 6 read literally conflicts with G-24 (a `channel_heal` interrupt at 40 accumulated damage changes the phase). Open question `M3-T4-Q1`; the baseline checks `SeamArcKeepsPhase`, which allows only that interrupt. Do not "fix" it in `src/` until the user decides.
 - `ok` lines: property or mutant check behaved as expected.
 - `FAIL ... -> <Property>` in TLC: the model broke an invariant. Read the counterexample trace with the `/statechart` skill (which produces the shortest path in plain words) and replay the exact sequence of `applyPlayerActions`, `tickBattle`, and zombie moves as a test against `src/combat/enemy.ts`.
   - If the real code reproduces the failure, it is a **real bug**: report the counterexample in the code's terms in `verification/enemy/REPORT.md` and `open-questions.md`, and do not weaken the property or hide it in the model.
@@ -51,6 +54,6 @@ Requires Java 11+ and `verification/.tools/tla2tools.jar` pinned in `verificatio
 ## After an intended change
 
 1. Update `EnemyFSM.tla`, `MAPPING.md`, `mutants/M*.cfg`, `mutants/M*.patch` (verify `git apply --check verification/enemy/mutants/*.patch`), and `conformance.test.ts`.
-2. Regenerate the statechart with `/statechart` from `verification/enemy/chart.cfg` and `verification/enemy/chart.view.mjs`, and update `verification/enemy/chart.mmd` and `verification/enemy/REPORT.md`.
+2. Regenerate the statechart with `/statechart` from `verification/enemy/chart.cfg` and `verification/enemy/chart.view.mjs`, and update `verification/enemy/chart.mmd` and `verification/enemy/REPORT.md`. The chart in REPORT.md is still the M2 one (`68a3d5b`): no `/statechart` tool was available at M3-T4, so it shows no `drafting`, `dodge`, `dodgeCritReady`, `seam_arc` or free overload.
 3. Confirm `npm run verify -- --mutate-code` passes completely (`verify: all checks as expected`).
 4. Advance the sync commit in this skill only after confirming everything above at that commit.

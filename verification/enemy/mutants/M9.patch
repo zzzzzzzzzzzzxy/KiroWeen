@@ -1,16 +1,17 @@
 diff --git a/src/combat/enemy.ts b/src/combat/enemy.ts
+index 1d62d34..650a6b2 100644
 --- a/src/combat/enemy.ts
 +++ b/src/combat/enemy.ts
-@@ -568,9 +568,11 @@ export function applyPlayerActions(
-       if (
-         enemy.phase === 'approaching' ||
-         enemy.phase === 'idle_ready' ||
--        enemy.phase === 'windup_melee'
-+        enemy.phase === 'windup_melee' ||
-+        enemy.phase === 'windup_aoe'
-       ) {
-         enterStunned(battle, OVERLOAD_STUN_MS, 1.0);
-+        battle.enemy.aoeZone = null;
-       }
-     }
+@@ -571,9 +571,11 @@ function resolveOverload(
+   if (
+     enemy.phase === 'approaching' ||
+     enemy.phase === 'idle_ready' ||
+-    enemy.phase === 'windup_melee'
++    enemy.phase === 'windup_melee' ||
++    enemy.phase === 'windup_aoe'
+   ) {
+     enterStunned(battle, OVERLOAD_STUN_MS, 1.0);
++    battle.enemy.aoeZone = null;
    }
+ }
+ 

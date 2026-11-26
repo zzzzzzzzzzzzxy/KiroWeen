@@ -9,11 +9,13 @@ The hit rule of Necro-Jockey is the core of the hand feel: a turn of the record 
 
 ## Coverage record
 
-Sync commit: `d24c71d` (T16). At this commit the model and the test were confirmed to describe the code below. The files were byte-identical at the later commit where the verification was written.
+Sync commit: `8a83e14` (M3-T3). The model and the test were confirmed to describe the code below. Since `d24c71d` (T16) the covered functions only changed in form: the pruning loop in `applyRotation` became `pruneHitTimes`, and comments were removed.
+
+**Coverage boundary: only `applyRotation` is covered.** The function the game actually runs is `applyDemoRotation` (`src/core/game-state.ts`, called from `src/main.ts` `onSample`). Its second hit line at 7.5, the `seam_arc` cooldown, heat and burnout are not in the model or the conformance test. A green `npm run verify` says nothing about them. Moving the lock-frame verification onto `applyDemoRotation` is planned for M5 (`m3-plan.md` G-25).
 
 | File | Covered | What the verification relies on |
 |---|---|---|
-| `src/core/game-state.ts` | `createGameState`, `beginGrab`, `setBounds`, `applyRotation` | the whole function body and its order of steps; `hitsPerSecond` is not covered |
+| `src/core/game-state.ts` | `createGameState`, `beginGrab`, `setBounds`, `applyRotation` (and `pruneHitTimes`) | the whole function body and its order of steps; `hitsPerSecond` and `applyDemoRotation` are not covered |
 | `src/core/timeline.ts` | `crossingLines`, `frameIndexOf`, `thetaToT`, `walkOverlap` (and `walkPrefix`) | formulas, half-open interval `a < line <= b`, time order of crossings |
 | `src/record/sector.ts` | `BONE_SAW_SECTOR` | `framesPerRevolution = 12`, `keyframeHitboxes[0].boundary = 7`, `lockMs = 50`, `damage` multipliers (crit iff reverse) |
 | `src/config.ts` | `WALK_FRAMES`, `INTERP_MAX_GAP_MS`, `LOCK_EPS_MS` | values 6, 100, 1e-6 |
@@ -24,7 +26,7 @@ Sync commit: `d24c71d` (T16). At this commit the model and the test were confirm
 ## Does my change touch the verified code?
 
 ```sh
-git diff d24c71d -- src/core/game-state.ts src/core/timeline.ts src/record/sector.ts src/config.ts src/main.ts src/render/layout.ts src/input/turntable-input.ts
+git diff 8a83e14 -- src/core/game-state.ts src/core/timeline.ts src/record/sector.ts src/config.ts src/main.ts src/render/layout.ts src/input/turntable-input.ts
 ```
 
 No output means the verification still describes the code, and nothing below is required. Output means you read each hunk and sort it:

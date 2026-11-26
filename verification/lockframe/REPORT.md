@@ -1,7 +1,8 @@
 # 锁帧规则形式化验证报告（V 阶段）
 
 验证对象：`src/core/game-state.ts` 的 `applyRotation` 命中判定，以及 `src/core/timeline.ts` 的 `crossingLines`、`frameIndexOf`、`walkOverlap`。
-代码版本：被覆盖的文件与提交 `d24c71d`（T16）完全相同。
+代码版本：同步到提交 `8a83e14`（M3-T3）。`applyRotation`、`crossingLines`、`frameIndexOf`、`walkOverlap`、`setBounds` 的语义与 `d24c71d`（T16）相同，只有两处文字变化：`applyRotation` 里的剪枝循环抽成了 `pruneHitTimes`，`timeline.ts` 与 `sector.ts` 删掉了注释。
+**覆盖边界**：只覆盖 `applyRotation`。游戏实际运行路径是 `src/main.ts:608` 调用的 `applyDemoRotation`（`src/core/game-state.ts:534`），含 7.5 第二条判定线、交界电弧冷却、热量与肌腱烧断，这些都不在模型和一致性测试内。把锁帧验证迁到 `applyDemoRotation` 留到 M5（`m3-plan.md` G-25）。
 重跑：`npm run verify`（约 2 分钟）；`npm run verify -- --mutate-code` 会再把每个突变补丁打到真实代码上验证一遍。
 
 ## 结论
@@ -61,10 +62,10 @@
 |---|---|---|---|
 | M1 | `crossingLines` 区间两端闭合（`Math.ceil` 代替 `floor + 1`） | P1 | P1 |
 | M2 | 被锁帧跳过的越线也更新 `lastHitTime` | P2 | P2 |
-| M3 | `frameIndexOf` 去掉正模 | P3 `FrameInRange` | P3 `FrameInRange` |
+| M3 | `frameIndexOf` 去掉正模（`((Math.floor(T) % fpr) + fpr) % fpr` 改成 `Math.floor(T) % fpr`） | P3 `FrameInRange` | P3 `FrameInRange` |
 | M4 | x 按 `(b − a)` 移动，不用 `walkOverlap` | P3 `WalkOnlyMovesX` | P3 `WalkOnlyMovesX` |
 | M5 | `applyRotation` 不再 clamp x | P4 | P4 |
-| M6 | 删掉 `hitTimes.length = writeIdx`（剪枝不生效） | P5 `HitTimesWindowed` | P5 `HitTimesOrdered`（残留的旧尾巴先破坏了顺序） |
+| M6 | 删掉 `applyRotation` 里对 `pruneHitTimes(s, time)` 的调用（剪枝不生效） | P5 `HitTimesWindowed` | P5 `HitTimesOrdered`（残留的旧尾巴先破坏了顺序） |
 | M7 | 命中时不更新 `lastHitTime` | P5 `HitTimesOrdered` | P2、P6（测试里的独立重放先发现命中过多） |
 | M8 | 删掉锁帧的 `continue` | P6 | P2、P6 |
 
@@ -98,6 +99,7 @@
 
 - `turntable-input.ts` 的角度计算、死区、多指针隔离（只用了它保证的「一个样本 ≤ π」和「只在抓取时发样本」）。
 - `hitsPerSecond` 在另一个 `now` 下的读数。
+- `applyDemoRotation`（实际运行路径）及其 7.5 判定线、交界电弧冷却，迁移留到 M5。
 - 渲染、音频、`main.ts` 里命中之后做的事。
 - 超出上表边界的状态。模型检查只对边界内负责。
 

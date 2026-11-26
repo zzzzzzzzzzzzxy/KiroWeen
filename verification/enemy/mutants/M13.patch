@@ -1,0 +1,12 @@
+diff --git a/src/combat/enemy.ts b/src/combat/enemy.ts
+index 1d62d34..ec100ea 100644
+--- a/src/combat/enemy.ts
++++ b/src/combat/enemy.ts
+@@ -457,7 +457,6 @@ export function chooseSplice(
+   }
+   battle.equipped.push(spliceId);
+   battle.draftChoices = [];
+-  healZombie(battle, SPLICE_HEAL_HP);
+   spawnNextEnemy(battle);
+   return [];
+ }

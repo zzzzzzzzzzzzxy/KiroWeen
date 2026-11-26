@@ -1,0 +1,13 @@
+diff --git a/src/combat/enemy.ts b/src/combat/enemy.ts
+index 1d62d34..c9a0347 100644
+--- a/src/combat/enemy.ts
++++ b/src/combat/enemy.ts
+@@ -452,7 +452,7 @@ export function chooseSplice(
+   battle: BattleState,
+   spliceId: SpliceId,
+ ): BattleFeedback[] {
+-  if (battle.outcome !== 'ongoing' || !battle.draftChoices.includes(spliceId)) {
++  if (battle.outcome !== 'ongoing') {
+     return [];
+   }
+   battle.equipped.push(spliceId);

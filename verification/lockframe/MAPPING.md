@@ -1,6 +1,6 @@
 # 模型与代码对照表（V01）
 
-模型 `LockFrame.tla` 的每一部分都对应一个可以打开的代码位置。行号以提交 `d24c71d`（T16）为准，被覆盖的文件在这之后没有改过。
+模型 `LockFrame.tla` 的每一部分都对应一个可以打开的代码位置。行号以提交 `d24c71d`（T16）为准。到 `8a83e14`（M3-T3）为止这些函数的语义没变，只有行号移动：`game-state.ts` 里剪枝循环抽成 `pruneHitTimes`（`:217`），`applyRotation` 现在在 `:228`；`timeline.ts` 删掉了注释。只覆盖 `applyRotation`，不覆盖 `applyDemoRotation`（`game-state.ts:534`）。
 
 ## 原子步骤
 
@@ -28,7 +28,7 @@
 | `:117` `s.lastHitTime = tc` | `newLastHitTime == tc`（命中时） |
 | `:123` `s.hitTimes.push(tc)` | `pushed == Append(st.pushed, tc)` |
 | `:126` `s.lastSampleTime = time` | `lastSampleTime' = time`（在循环之后） |
-| `:128–135` 剪掉 `≤ time − 1000` 的 `hitTimes` | `hitTimes' = Prune(st.pushed, time - WINDOW_MS)` |
+| `:128–135`（现为 `pruneHitTimes(s, time)`，`:217`）剪掉 `≤ time − 1000` 的 `hitTimes` | `hitTimes' = Prune(st.pushed, time - WINDOW_MS)` |
 | `hitsNormal`、`hitsCrit`、`damage`、`crit` | 不建模：规则里没有任何地方读它们。`crit = dir === −1` 由一致性测试检查 |
 
 ## 纯函数（`src/core/timeline.ts`）

@@ -61,4 +61,20 @@
   - A：T4 把这个文件的注释删掉，同时删掉白名单这一行（推荐，T4 本来就在重放代码上动 `verification/`；只删注释不改断言，`npm run verify` 能自证）。
   - B：单开一张小 ticket 删注释。
   - C：长期保留白名单（等于承认验证文件可以带注释，需要改 `AGENTS.md` 的规矩）。
+- 状态：已由用户裁定（2026-11-26）：选 A。M3-T4 已删除该文件的全部遗留注释（只删注释，断言未改），并把 `scripts/check-terms.mjs` 的 `COMMENT_WHITELIST` 清空；`npm test`（含 `check-terms`）与 `npm run verify` 全绿。
+
+## M3-T4-Q1（任务 M3-T4，`m3-plan.md` §4 第 6 条 vs G-24，影响 `src/combat/enemy.ts` 的 `resolveSeamArc`）
+- 位置：`docs/necro-jockey-demo/m3-plan.md` §4 第 6 条“交界电弧不改变敌人 `phase`、不产生 `stunned`”；同文件 G-24“对吟唱回血只计入伤害累计（满 40 打断），不像紫电那样立即打断”。
+- 问题：两处字面互相矛盾。`resolveSeamArc` 按 G-24 写：`phase === 'channel_heal'` 时累计 `healInterruptAccDmg`，达到 `SHIELD_KNIGHT_HEAL_INTERRUPT_DMG`（40）就发 `heal_interrupted` 并调 `enterIdleReadyOrApproach`，`phase` 从 `channel_heal` 变成 `idle_ready`（或 `approaching`、`windup_melee`）。`enemy.test.ts` 第 54 条也按这个写。按 §4 第 6 条字面读，这是一次 `phase` 改变。
+- 反例（用代码里的词，模型里数值缩小，TLC 7 步，`verification/enemy/expected/SeamArcKeepsPhaseLiteral.cfg`）：
+  1. Wave 1 `applyPlayerActions([overload])` 击败教廷苦修者，发 `wave_cleared`，进入选牌。
+  2. `chooseSplice('seam_arc_splice')`，刷出圣银重盾卫（`approaching`）。
+  3. `applyPlayerActions([overload])` 破盾，`phase` 为 `stunned`，`healCooldownMs` 启动。
+  4. `tickBattle` 把 `stunned` 走完，进入 `channel_heal`。
+  5. `applyPlayerActions([slash])` 命中，`healInterruptAccDmg` 累计。
+  6. `applyPlayerActions([seam_arc])` 让 `healInterruptAccDmg` 达到阈值，发 `heal_interrupted`（`reason: 'damage'`），`phase` 变为 `idle_ready`。
+- 我的处理：不改 `src/`，不放宽性质。`EnemyFSM.tla` 里拆成两条：`SeamArcKeepsPhase`（基线必须成立）只允许 `phase` 因 `channel_heal` 累计满阈值而改变，且绝不产生 `stunned`；`SeamArcKeepsPhaseLiteral`（字面版 §4 第 6 条）放在 `expected/`，`npm run verify` 里报 `note`，不计失败。代码目前满足前者，`M19`（交界电弧进 `stunned`）被前者抓到。
+- 可选方案（不要自己选）：
+  - A：改 `m3-plan.md` §4 第 6 条措辞为“交界电弧不产生 `stunned`；`phase` 只会因 G-24 的吟唱累计打断而改变”（推荐，代码与 `enemy.test.ts` 已是这个行为）。
+  - B：改 G-24 与代码，让交界电弧对吟唱回血既不累计也不打断（要改 `src/combat/enemy.ts`、`enemy.test.ts` 与模型）。
 - 状态：待用户裁定。

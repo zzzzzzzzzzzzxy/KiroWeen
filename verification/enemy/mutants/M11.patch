@@ -1,0 +1,40 @@
+diff --git a/src/combat/enemy.ts b/src/combat/enemy.ts
+index 1d62d34..35ed8d1 100644
+--- a/src/combat/enemy.ts
++++ b/src/combat/enemy.ts
+@@ -624,7 +624,7 @@ export function applyPlayerActions(
+   zombie: ZombieCombatView,
+   _nowMs: number,
+ ): BattleFeedback[] {
+-  if (battle.outcome !== 'ongoing' || isDrafting(battle)) {
++  if (battle.outcome !== 'ongoing') {
+     return [];
+   }
+ 
+@@ -638,7 +638,7 @@ export function applyPlayerActions(
+   const heat = zombie.heat ?? 0;
+ 
+   for (let i = 0; i < events.length; i++) {
+-    if (battle.outcome !== 'ongoing' || isDrafting(battle)) {
++    if (battle.outcome !== 'ongoing') {
+       break;
+     }
+     const enemy = battle.enemy;
+@@ -743,7 +743,7 @@ export function tickBattle(
+   zombie: ZombieCombatView,
+   _nowMs: number,
+ ): BattleFeedback[] {
+-  if (battle.outcome !== 'ongoing' || isDrafting(battle)) {
++  if (battle.outcome !== 'ongoing') {
+     return [];
+   }
+ 
+@@ -752,7 +752,7 @@ export function tickBattle(
+   const feedbacks: BattleFeedback[] = [];
+   let remMs = Math.max(0, dtMs);
+ 
+-  while (remMs > 0 && battle.outcome === 'ongoing' && !isDrafting(battle)) {
++  while (remMs > 0 && battle.outcome === 'ongoing') {
+     const enemy = battle.enemy;
+     const spec = getEnemySpec(enemy.id);
+     const dist = enemy.x - zombie.x;

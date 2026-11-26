@@ -7,9 +7,7 @@ export const COMMENT_EXTENSIONS = ['.ts', '.tsx'];
 export const TERM_EXTENSIONS = ['.ts', '.tsx', '.py'];
 const SKIP_DIRS = new Set(['node_modules', 'dist', '.tools', 'out', 'states']);
 
-export const COMMENT_WHITELIST = [
-  { file: 'verification/lockframe/conformance.test.ts' },
-];
+export const COMMENT_WHITELIST = [];
 
 export const TERM_WHITELIST = [
   { term: "'discharge'", file: 'src/record/sector.ts' },

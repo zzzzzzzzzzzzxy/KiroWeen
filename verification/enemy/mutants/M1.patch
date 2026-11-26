@@ -1,21 +1,22 @@
 diff --git a/src/combat/enemy.ts b/src/combat/enemy.ts
+index 1d62d34..a2f99f5 100644
 --- a/src/combat/enemy.ts
 +++ b/src/combat/enemy.ts
-@@ -447,7 +447,7 @@ export function applyPlayerActions(
+@@ -543,7 +543,7 @@ function resolveOverload(
+   enemy.shield = Math.max(0, enemy.shield - shieldDamage);
+   const remainingDamage = damage - shieldDamage;
+   const hpDamage = Math.min(enemy.hp, remainingDamage);
+-  enemy.hp = Math.max(0, enemy.hp - remainingDamage);
++  enemy.hp = enemy.hp - remainingDamage;
+   feedbacks.push({
+     type: 'hit',
+     actionType: 'overload',
+@@ -699,7 +699,7 @@ export function applyPlayerActions(
  
-       const damage = ev.baseDamage * enemy.vulnMult;
+       const damage = strikeDamage(battle, mods, ev, heat);
        const hpDamage = Math.min(enemy.hp, damage);
 -      enemy.hp = Math.max(0, enemy.hp - damage);
 +      enemy.hp = enemy.hp - damage;
        feedbacks.push({
          type: 'hit',
          actionType: ev.type,
-@@ -481,7 +481,7 @@ export function applyPlayerActions(
-       enemy.shield = Math.max(0, enemy.shield - shieldDamage);
-       const remainingDamage = damage - shieldDamage;
-       const hpDamage = Math.min(enemy.hp, remainingDamage);
--      enemy.hp = Math.max(0, enemy.hp - remainingDamage);
-+      enemy.hp = enemy.hp - remainingDamage;
-       feedbacks.push({
-         type: 'hit',
-         actionType: 'overload',

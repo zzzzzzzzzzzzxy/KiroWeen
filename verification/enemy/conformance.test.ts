@@ -27,6 +27,9 @@ import {
   SHIELD_KNIGHT_MELEE_DAMAGE,
   SHIELD_KNIGHT_SHIELD,
   SHIELD_KNIGHT_WINDUP_MS,
+  SPLICE_DODGE_CRIT_MULT,
+  SPLICE_HEAL_HP,
+  SPLICE_PARRY_SET_HEAT,
   ZOMBIE_MAX_HP,
 } from '../../src/combat/combat-config';
 import {
@@ -38,7 +41,7 @@ import {
   type BattleArena,
   type BattleState,
 } from '../../src/combat/enemy';
-import { type SpliceId } from '../../src/combat/roguelike';
+import { SPLICE_IDS, type SpliceId } from '../../src/combat/roguelike';
 import type { ActionEvent } from '../../src/core/game-state';
 import { computeLayout } from '../../src/render/layout';
 
@@ -87,6 +90,57 @@ function cloneBattle(b: BattleState): BattleState {
     draftChoices: [...b.draftChoices],
     dodgeCritReady: b.dodgeCritReady,
   };
+}
+
+function pickAndCheck(
+  b: BattleState,
+  id: SpliceId,
+  violations: string[],
+  tag: string,
+): void {
+  const prev = cloneBattle(b);
+  const fb = chooseSplice(b, id);
+  const expectedHp = Math.min(prev.zombie.maxHp, prev.zombie.hp + SPLICE_HEAL_HP);
+  if (fb.length !== 0) violations.push(`${tag}: chooseSplice returned feedback`);
+  if (JSON.stringify(b.equipped) !== JSON.stringify([...prev.equipped, id])) {
+    violations.push(`${tag}: equipped is ${JSON.stringify(b.equipped)} after choosing ${id}`);
+  }
+  if (b.draftChoices.length !== 0) violations.push(`${tag}: draftChoices not cleared`);
+  if (b.zombie.hp !== expectedHp) {
+    violations.push(`${tag}: zombie.hp ${b.zombie.hp}, wanted ${expectedHp}`);
+  }
+  if (b.wave !== prev.wave + 1) violations.push(`${tag}: wave ${b.wave}`);
+  if (b.enemy.phase !== 'approaching' || b.enemy.x !== b.arena.enemySpawnX) {
+    violations.push(`${tag}: next enemy ${b.enemy.phase} at ${b.enemy.x}`);
+  }
+  if (b.enemy.hp !== b.enemy.maxHp) violations.push(`${tag}: next enemy not at full hp`);
+  if (new Set(b.equipped).size !== b.equipped.length || b.equipped.length !== b.wave - 1) {
+    violations.push(`${tag}: equipped ${JSON.stringify(b.equipped)} at wave ${b.wave}`);
+  }
+}
+
+function checkDraftState(b: BattleState, violations: string[], tag: string): void {
+  if (b.equipped.length > 2 || new Set(b.equipped).size !== b.equipped.length) {
+    violations.push(`${tag}: equipped ${JSON.stringify(b.equipped)}`);
+  }
+  if (b.dodgeCritReady && !b.equipped.includes('recoil_spring_boots')) {
+    violations.push(`${tag}: dodgeCritReady without recoil_spring_boots`);
+  }
+  if (isDrafting(b)) {
+    if (b.wave === 3 || b.outcome !== 'ongoing' || b.enemy.hp !== 0) {
+      violations.push(`${tag}: drafting at wave ${b.wave}, outcome ${b.outcome}, enemy.hp ${b.enemy.hp}`);
+    }
+    if (
+      b.draftChoices.length !== 3 ||
+      new Set(b.draftChoices).size !== 3 ||
+      b.draftChoices.some((c) => b.equipped.includes(c))
+    ) {
+      violations.push(`${tag}: draftChoices ${JSON.stringify(b.draftChoices)} with equipped ${JSON.stringify(b.equipped)}`);
+    }
+    if (b.dodgeCritReady) violations.push(`${tag}: dodgeCritReady kept while drafting`);
+  } else if (b.draftChoices.length !== 0) {
+    violations.push(`${tag}: stale draftChoices`);
+  }
 }
 
 describe('enemy FSM conformance: model-trace replay', () => {
@@ -494,6 +548,208 @@ describe('enemy FSM conformance: model-trace replay', () => {
     expect(b.enemy.phaseDurationMs).toBe(OVERLOAD_STUN_MS);
     expect(b.enemy.healInterruptAccDmg).toBe(0);
   });
+
+  it('replays TLA+ trace: drafting freezes the battle, chooseSplice heals and spawns, bad ids change nothing', () => {
+    const b = createBattle(arena, () => 0);
+    const z = { x: 332, isParrying: false };
+    b.zombie.hp = 70;
+    b.enemy.hp = 12;
+    const fb = applyPlayerActions(b, [makeAction('overload', 100), makeAction('overload', 100)], z, 100);
+    expect(fb.map((f) => f.type)).toEqual(['hit', 'wave_cleared']);
+    expect(isDrafting(b)).toBe(true);
+    expect(b.wave).toBe(1);
+    expect(b.outcome).toBe('ongoing');
+    expect(b.enemy.hp).toBe(0);
+    expect(b.draftChoices).toEqual(['double_edge_saw', 'barbed_soul_hook', 'seam_arc_splice']);
+    expect(b.equipped).toEqual([]);
+
+    const frozen = cloneBattle(b);
+    expect(applyPlayerActions(b, [makeAction('slash', 200), makeAction('overload', 200)], z, 200)).toEqual([]);
+    expect(tickBattle(b, 5000, { x: 100, isParrying: true }, 5200)).toEqual([]);
+    expect(b).toEqual(frozen);
+
+    expect(chooseSplice(b, 'superconduct_oil')).toEqual([]);
+    expect(b).toEqual(frozen);
+
+    expect(chooseSplice(b, 'seam_arc_splice')).toEqual([]);
+    expect(b.equipped).toEqual(['seam_arc_splice']);
+    expect(b.draftChoices).toEqual([]);
+    expect(b.zombie.hp).toBe(ZOMBIE_MAX_HP);
+    expect(b.wave).toBe(2);
+    expect(b.enemy.id).toBe('shield_knight');
+    expect(b.enemy.phase).toBe('approaching');
+    expect(b.enemy.x).toBe(arena.enemySpawnX);
+
+    const afterPick = cloneBattle(b);
+    expect(chooseSplice(b, 'barbed_soul_hook')).toEqual([]);
+    expect(b).toEqual(afterPick);
+
+    b.zombie.hp = 10;
+    b.enemy.hp = 5;
+    b.enemy.shield = 0;
+    applyPlayerActions(b, [makeAction('overload', 300)], z, 300);
+    expect(isDrafting(b)).toBe(true);
+    expect(b.draftChoices).toHaveLength(3);
+    expect(b.draftChoices).not.toContain('seam_arc_splice');
+    expect(chooseSplice(b, b.draftChoices[1])).toEqual([]);
+    expect(b.equipped).toHaveLength(2);
+    expect(b.zombie.hp).toBe(10 + SPLICE_HEAL_HP);
+    expect(b.wave).toBe(3);
+    expect(b.enemy.id).toBe('executioner');
+
+    b.enemy.hp = 1;
+    const win = applyPlayerActions(b, [makeAction('overload', 400)], z, 400);
+    expect(win.map((f) => f.type)).toEqual(['hit', 'wave_cleared', 'victory']);
+    expect(b.outcome).toBe('victory');
+    expect(isDrafting(b)).toBe(false);
+    expect(b.draftChoices).toEqual([]);
+  });
+
+  it('replays TLA+ trace: dodge feedback, dodgeCritReady rules and the drafting clear', () => {
+    const plain = createBattle(arena, () => 0);
+    plain.enemy.x = 200;
+    tickBattle(plain, PENITENT_ATTACK_INTERVAL_MS, { x: 140, isParrying: false }, 3500);
+    expect(plain.enemy.phase).toBe('windup_melee');
+    expect(plain.enemy.windupStartedInRange).toBe(true);
+    expect(tickBattle(plain, PENITENT_WINDUP_MS, { x: 110, isParrying: false }, 4300)).toEqual([{ type: 'dodge' }]);
+    expect(plain.dodgeCritReady).toBe(false);
+
+    const b = createBattle(arena, () => 0);
+    b.equipped = ['recoil_spring_boots'];
+    b.enemy.x = 200;
+    tickBattle(b, PENITENT_ATTACK_INTERVAL_MS, { x: 140, isParrying: false }, 3500);
+    expect(tickBattle(b, PENITENT_WINDUP_MS, { x: 110, isParrying: true }, 4300)).toEqual([{ type: 'dodge' }]);
+    expect(b.dodgeCritReady).toBe(true);
+    expect(b.zombie.hp).toBe(ZOMBIE_MAX_HP);
+
+    const near = { x: 150, isParrying: false };
+    b.enemy.x = 200;
+    const sawFb = applyPlayerActions(b, [makeAction('saw', 4400)], near, 4400);
+    expect(sawFb).toEqual([
+      { type: 'hit', actionType: 'saw', damage: 6, hpDamage: 6, isCrit: false, isRanged: false },
+    ]);
+    expect(b.dodgeCritReady).toBe(true);
+    const far = { x: 20, isParrying: false };
+    expect(applyPlayerActions(b, [makeAction('slash', 4450)], far, 4450)).toEqual([
+      { type: 'whiff', actionType: 'slash' },
+    ]);
+    expect(b.dodgeCritReady).toBe(true);
+    expect(applyPlayerActions(b, [makeAction('seam_arc', 4460)], near, 4460)).toEqual([]);
+    expect(b.dodgeCritReady).toBe(true);
+    const slashFb = applyPlayerActions(b, [makeAction('slash', 4500), makeAction('slash', 4500)], near, 4500);
+    expect(slashFb).toEqual([
+      {
+        type: 'hit',
+        actionType: 'slash',
+        damage: 12 * SPLICE_DODGE_CRIT_MULT,
+        hpDamage: 12 * SPLICE_DODGE_CRIT_MULT,
+        isCrit: false,
+        isRanged: false,
+      },
+      { type: 'hit', actionType: 'slash', damage: 12, hpDamage: 12, isCrit: false, isRanged: false },
+    ]);
+    expect(b.dodgeCritReady).toBe(false);
+
+    b.dodgeCritReady = true;
+    b.enemy.hp = 5;
+    b.enemy.phase = 'idle_ready';
+    const killFb = applyPlayerActions(b, [makeAction('overload', 4600)], near, 4600);
+    expect(killFb.map((f) => f.type)).toEqual(['hit', 'wave_cleared']);
+    expect(isDrafting(b)).toBe(true);
+    expect(b.dodgeCritReady).toBe(false);
+
+    const aoe = createBattle(arena, () => 0);
+    aoe.equipped = ['recoil_spring_boots'];
+    aoe.wave = 3;
+    aoe.enemy.id = 'executioner';
+    aoe.enemy.phase = 'windup_aoe';
+    aoe.enemy.phaseDurationMs = EXECUTIONER_AOE_WINDUP_MS;
+    aoe.enemy.aoeZone = { centerX: 332, halfWidth: EXECUTIONER_AOE_HALF_WIDTH_PX };
+    expect(
+      tickBattle(aoe, EXECUTIONER_AOE_WINDUP_MS, { x: 100, isParrying: false }, 1000),
+    ).toEqual([{ type: 'dodge' }]);
+    expect(aoe.dodgeCritReady).toBe(true);
+    expect(aoe.enemy.phase).toBe('vulnerable');
+  });
+
+  it('replays TLA+ trace: seam_arc never stuns, heal accumulation only; free discharge on a parry stun neither stacks nor refreshes', () => {
+    const b = createBattle(arena, () => 0);
+    b.equipped = ['seam_arc_splice'];
+    b.enemy.hp = 12;
+    b.enemy.phase = 'idle_ready';
+    const far = { x: 20, isParrying: false };
+    expect(applyPlayerActions(b, [makeAction('seam_arc', 100)], far, 100)).toEqual([
+      { type: 'hit', actionType: 'seam_arc', damage: 15, hpDamage: 12, isCrit: false, isRanged: true },
+      { type: 'wave_cleared', wave: 1 },
+    ]);
+
+    const k = createBattle(arena, () => 0);
+    k.equipped = ['seam_arc_splice'];
+    k.wave = 2;
+    k.enemy.id = 'shield_knight';
+    k.enemy.shield = SHIELD_KNIGHT_SHIELD;
+    k.enemy.hp = SHIELD_KNIGHT_MAX_HP;
+    k.enemy.phase = 'windup_melee';
+    k.enemy.phaseDurationMs = SHIELD_KNIGHT_WINDUP_MS;
+    const phaseBefore = k.enemy.phase;
+    applyPlayerActions(k, [makeAction('seam_arc', 200)], far, 200);
+    expect(k.enemy.phase).toBe(phaseBefore);
+    expect(k.enemy.shield).toBe(SHIELD_KNIGHT_SHIELD - 15);
+    expect(k.healCooldownMs).toBeNull();
+    applyPlayerActions(
+      k,
+      Array.from({ length: 6 }, () => makeAction('seam_arc', 300)),
+      far,
+      300,
+    );
+    expect(k.enemy.shield).toBe(0);
+    expect(k.enemy.phase).toBe('windup_melee');
+    expect(k.healCooldownMs).toBe(SHIELD_KNIGHT_HEAL_INTERVAL_MS);
+
+    k.enemy.phase = 'channel_heal';
+    k.enemy.phaseElapsedMs = 0;
+    k.enemy.phaseDurationMs = SHIELD_KNIGHT_HEAL_DURATION_MS;
+    k.enemy.healInterruptAccDmg = 0;
+    const hp0 = k.enemy.hp;
+    expect(applyPlayerActions(k, [makeAction('seam_arc', 400), makeAction('seam_arc', 400)], far, 400)).toHaveLength(2);
+    expect(k.enemy.phase).toBe('channel_heal');
+    expect(k.enemy.healInterruptAccDmg).toBe(30);
+    const last = applyPlayerActions(k, [makeAction('seam_arc', 500)], far, 500);
+    expect(last).toEqual([
+      { type: 'hit', actionType: 'seam_arc', damage: 15, hpDamage: 15, isCrit: false, isRanged: true },
+      { type: 'heal_interrupted', reason: 'damage' },
+    ]);
+    expect(k.enemy.hp).toBe(hp0 - 45);
+    expect(k.enemy.phase).not.toBe('stunned');
+    expect(k.enemy.phase).not.toBe('channel_heal');
+
+    const m = createBattle(arena, () => 0);
+    m.equipped = ['charged_iron_maiden'];
+    const z = { x: 332, isParrying: true };
+    tickBattle(m, PENITENT_ATTACK_INTERVAL_MS, z, 3500);
+    expect(m.enemy.phase).toBe('windup_melee');
+    const parryFb = tickBattle(m, PENITENT_WINDUP_MS, z, 4300);
+    expect(parryFb).toEqual([
+      { type: 'perfect_parry', heatDelta: 0, setHeat: SPLICE_PARRY_SET_HEAT },
+      {
+        type: 'hit',
+        actionType: 'overload',
+        damage: 45 * PARRY_VULN_MULT,
+        hpDamage: 45 * PARRY_VULN_MULT,
+        isCrit: true,
+        isRanged: true,
+      },
+    ]);
+    expect(m.enemy.phase).toBe('stunned');
+    expect(m.enemy.phaseElapsedMs).toBe(0);
+    expect(m.enemy.phaseDurationMs).toBe(PARRY_STUN_MS);
+    expect(m.enemy.vulnMult).toBe(PARRY_VULN_MULT);
+    tickBattle(m, 500, z, 4800);
+    expect(m.enemy.phaseElapsedMs).toBe(500);
+    tickBattle(m, PARRY_STUN_MS - 500, z, 6300);
+    expect(m.enemy.phase).toBe('idle_ready');
+    expect(m.enemy.vulnMult).toBe(1.0);
+  });
 });
 
 describe('enemy FSM conformance: randomized sessions', () => {
@@ -525,7 +781,28 @@ describe('enemy FSM conformance: randomized sessions', () => {
 
       for (let op = 0; op < OPS && violations.length < 5; op++) {
         if (isDrafting(b)) {
-          chooseSplice(b, b.draftChoices[Math.floor(rnd() * b.draftChoices.length)]);
+          const pickRoll = rnd();
+          if (pickRoll < 0.5) {
+            pickAndCheck(
+              b,
+              b.draftChoices[Math.floor(rnd() * b.draftChoices.length)],
+              violations,
+              `seed ${seed} op ${op}`,
+            );
+          } else if (pickRoll < 0.75) {
+            const outside = SPLICE_IDS.filter((id) => !b.draftChoices.includes(id));
+            const before = JSON.stringify(b);
+            const bad = outside[Math.floor(rnd() * outside.length)];
+            if (chooseSplice(b, bad).length !== 0 || JSON.stringify(b) !== before) {
+              violations.push(`seed ${seed} op ${op}: chooseSplice accepted ${bad} outside the candidates`);
+            }
+          }
+        } else if (rnd() < 0.05) {
+          const before = JSON.stringify(b);
+          const any = SPLICE_IDS[Math.floor(rnd() * SPLICE_IDS.length)];
+          if (chooseSplice(b, any).length !== 0 || JSON.stringify(b) !== before) {
+            violations.push(`seed ${seed} op ${op}: chooseSplice changed the battle outside drafting`);
+          }
         }
         const roll = rnd();
 
@@ -555,7 +832,37 @@ describe('enemy FSM conformance: randomized sessions', () => {
             if (fb.length > 0 || JSON.stringify(b) !== JSON.stringify(prev)) {
               violations.push(`seed ${seed} op ${op}: mutated after ${prev.outcome}`);
             }
+          } else if (isDrafting(prev)) {
+            if (fb.length > 0 || JSON.stringify(b) !== JSON.stringify(prev)) {
+              violations.push(`seed ${seed} op ${op}: mutated while drafting`);
+            }
           } else {
+            const onlySeam = events.every((e) => e.type === 'seam_arc' || e.type === 'burnout');
+            if (onlySeam && !isDrafting(b) && b.outcome === 'ongoing') {
+              const interrupted = fb.some((f) => f.type === 'heal_interrupted');
+              if (b.enemy.phase === 'stunned' && prev.enemy.phase !== 'stunned') {
+                violations.push(`seed ${seed} op ${op}: seam_arc stunned the enemy`);
+              }
+              if (
+                b.enemy.phase !== prev.enemy.phase &&
+                !(prev.enemy.phase === 'channel_heal' && interrupted)
+              ) {
+                violations.push(`seed ${seed} op ${op}: seam_arc changed phase ${prev.enemy.phase} -> ${b.enemy.phase}`);
+              }
+            }
+            const noConsumer = events.every(
+              (e) =>
+                e.type === 'saw' ||
+                e.type === 'seam_arc' ||
+                e.type === 'overload' ||
+                e.type === 'burnout',
+            );
+            if (prev.dodgeCritReady && noConsumer && !isDrafting(b) && !b.dodgeCritReady) {
+              violations.push(`seed ${seed} op ${op}: dodgeCritReady consumed by a non slash/rip action`);
+            }
+            if (!prev.dodgeCritReady && b.dodgeCritReady) {
+              violations.push(`seed ${seed} op ${op}: dodgeCritReady set by player actions`);
+            }
             if (
               prev.enemy.phase === 'stunned' &&
               b.outcome === 'ongoing' &&
@@ -599,6 +906,10 @@ describe('enemy FSM conformance: randomized sessions', () => {
           if (prev.outcome !== 'ongoing') {
             if (fb.length > 0 || JSON.stringify(b) !== JSON.stringify(prev)) {
               violations.push(`seed ${seed} op ${op}: tick mutated after ${prev.outcome}`);
+            }
+          } else if (isDrafting(prev)) {
+            if (fb.length > 0 || JSON.stringify(b) !== JSON.stringify(prev)) {
+              violations.push(`seed ${seed} op ${op}: tick mutated while drafting`);
             }
           } else {
             const meleeOutcomes = fb.filter(
@@ -687,7 +998,8 @@ describe('enemy FSM conformance: randomized sessions', () => {
         if (b.enemy.shield < 0 || b.enemy.shield > b.enemy.maxShield) {
           violations.push(`seed ${seed} op ${op}: enemy.shield out of bounds (${b.enemy.shield})`);
         }
-        if (roll >= 0.3 && b.outcome === 'ongoing' && !(b.enemy.x > zx)) {
+        checkDraftState(b, violations, `seed ${seed} op ${op}`);
+        if (roll >= 0.3 && b.outcome === 'ongoing' && !isDrafting(b) && !(b.enemy.x > zx)) {
           violations.push(`seed ${seed} op ${op}: enemy.x (${b.enemy.x}) <= zombie.x (${zx})`);
         }
         if (b.outcome === 'ongoing') {

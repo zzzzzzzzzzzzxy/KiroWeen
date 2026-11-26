@@ -1,0 +1,13 @@
+diff --git a/src/combat/enemy.ts b/src/combat/enemy.ts
+index 1d62d34..1e315a6 100644
+--- a/src/combat/enemy.ts
++++ b/src/combat/enemy.ts
+@@ -506,7 +506,7 @@ function registerDodge(
+   feedbacks: BattleFeedback[],
+ ): void {
+   feedbacks.push({ type: 'dodge' });
+-  if (battle.equipped.includes('recoil_spring_boots')) {
++  if (true) {
+     battle.dodgeCritReady = true;
+   }
+ }
