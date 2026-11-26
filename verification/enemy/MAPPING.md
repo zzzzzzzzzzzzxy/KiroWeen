@@ -85,4 +85,4 @@ M2 模型在非处刑官命中后写成 `distStep < 2` 进 `EnterIdleReady`，�
 
 ## 模型检查用的视图
 
-`baseline.cfg`、`mutants/M*.cfg`、`expected/*.cfg` 都带 `VIEW CheckView`。它去掉 `step.kind`、`step.action`、`step.isParrying`（只有 `step` 里的标志位被不变量读取），并且只在 `phase = "windup_melee"` 时区分 `windupStartedInRange`（只有这个阶段读它）。这是一个等价类折叠，用来把状态数从约 147 万降到约 21 万。
+`baseline.cfg`、`mutants/M*.cfg` 都带 `VIEW CheckView`。它去掉 `step.kind`、`step.action`、`step.isParrying`（只有 `step` 里的标志位被不变量读取），并且只在 `phase = "windup_melee"` 时区分 `windupStartedInRange`（只有这个阶段读它）。这是一个等价类折叠，用来把状态数从约 147 万降到约 21 万。

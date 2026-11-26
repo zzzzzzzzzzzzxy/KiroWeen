@@ -43,7 +43,6 @@ Requires Java 11+ and `verification/.tools/tla2tools.jar` pinned in `verificatio
 
 ## How to read results and separate real bugs from modeling errors
 
-- `note  enemy/SeamArcKeepsPhaseLiteral: counterexample found as expected`: not a failure. `m3-plan.md` §4 item 6 read literally conflicts with G-24 (a `channel_heal` interrupt at 40 accumulated damage changes the phase). Open question `M3-T4-Q1`; the baseline checks `SeamArcKeepsPhase`, which allows only that interrupt. Do not "fix" it in `src/` until the user decides.
 - `ok` lines: property or mutant check behaved as expected.
 - `FAIL ... -> <Property>` in TLC: the model broke an invariant. Read the counterexample trace with the `/statechart` skill (which produces the shortest path in plain words) and replay the exact sequence of `applyPlayerActions`, `tickBattle`, and zombie moves as a test against `src/combat/enemy.ts`.
   - If the real code reproduces the failure, it is a **real bug**: report the counterexample in the code's terms in `verification/enemy/REPORT.md` and `open-questions.md`, and do not weaken the property or hide it in the model.
@@ -54,6 +53,6 @@ Requires Java 11+ and `verification/.tools/tla2tools.jar` pinned in `verificatio
 ## After an intended change
 
 1. Update `EnemyFSM.tla`, `MAPPING.md`, `mutants/M*.cfg`, `mutants/M*.patch` (verify `git apply --check verification/enemy/mutants/*.patch`), and `conformance.test.ts`.
-2. Regenerate the statechart with `/statechart` from `verification/enemy/chart.cfg` and `verification/enemy/chart.view.mjs`, and update `verification/enemy/chart.mmd` and `verification/enemy/REPORT.md`. The chart in REPORT.md is still the M2 one (`68a3d5b`): no `/statechart` tool was available at M3-T4, so it shows no `drafting`, `dodge`, `dodgeCritReady`, `seam_arc` or free overload.
+2. Regenerate the statechart with `/statechart` from `verification/enemy/chart.cfg` and `verification/enemy/chart.view.mjs`, and update `verification/enemy/chart.mmd` and `verification/enemy/REPORT.md`. The chart in REPORT.md was redrawn for the M3 model (`8a83e14`) without the `/statechart` tool; the method is written in the chart section of REPORT.md.
 3. Confirm `npm run verify -- --mutate-code` passes completely (`verify: all checks as expected`).
 4. Advance the sync commit in this skill only after confirming everything above at that commit.

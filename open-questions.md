@@ -77,4 +77,4 @@
 - 可选方案（不要自己选）：
   - A：改 `m3-plan.md` §4 第 6 条措辞为“交界电弧不产生 `stunned`；`phase` 只会因 G-24 的吟唱累计打断而改变”（推荐，代码与 `enemy.test.ts` 已是这个行为）。
   - B：改 G-24 与代码，让交界电弧对吟唱回血既不累计也不打断（要改 `src/combat/enemy.ts`、`enemy.test.ts` 与模型）。
-- 状态：待用户裁定。
+- 状态：已由用户裁定（2026-11-27）：选 A，改 `m3-plan.md` §4 第 6 条措辞与 G-24 一致，代码按 G-24 实现是对的，不改 `src/` 与模型性质。M3 收尾已按此改措辞、删除字面版预期反例 `expected/SeamArcKeepsPhaseLiteral.cfg` 与 `run.sh` 里 enemy 的 expected 循环，并按 M3 模型重画 `chart.mmd`。

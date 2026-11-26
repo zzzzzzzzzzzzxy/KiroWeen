@@ -117,17 +117,6 @@ for cfg in "$EN"/mutants/M*.cfg; do
   if [ "$r" = "$want" ]; then pass "enemy/$name breaks $want"; else fail "enemy/$name: wanted $want violated, got $r"; fi
 done
 
-echo "== enemy: TLC expected counterexamples (report only, the user decides design vs bug)"
-for cfg in "$EN"/expected/*.cfg; do
-  name="$(basename "$cfg" .cfg)"
-  r="$(tlc_in "$EN" EnemyFSM.tla "$EN_OUT" "expected/$name.cfg" auto)"
-  case "$r" in
-    "$name") echo "note  enemy/$name: counterexample found as expected ($EN_OUT/expected_$name.out)" ;;
-    pass)    echo "note  enemy/$name: no counterexample this time (the model changed?)" ;;
-    *)       fail "enemy/expected/$name -> $r" ;;
-  esac
-done
-
 echo "== enemy: conformance test on the real code"
 if (cd "$ROOT" && npx vitest run verification/enemy/conformance.test.ts >"$EN_OUT/conformance.out" 2>&1); then
   pass "enemy/conformance.test.ts"
