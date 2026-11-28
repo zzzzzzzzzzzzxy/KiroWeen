@@ -109,6 +109,19 @@ echo "== enemy: TLC baseline (every formal property must hold)"
 r="$(tlc_in "$EN" EnemyFSM.tla "$EN_OUT" baseline.cfg auto)"
 if [ "$r" = pass ]; then pass "enemy/baseline.cfg"; else fail "enemy/baseline.cfg -> $r (see $EN_OUT/)"; fi
 
+echo "== enemy: state chart (regenerated from the model, must match the committed files)"
+CHART_OUT="$EN_OUT/chart"
+mkdir -p "$CHART_OUT"
+if node "$EN/chart.mjs" --java "$JAVA_BIN" --jar "$JAR" --out "$CHART_OUT/chart.mmd" --report "$CHART_OUT/chart-report.md" >"$CHART_OUT/chart.log" 2>&1; then
+  if cmp -s "$CHART_OUT/chart.mmd" "$EN/chart.mmd" && cmp -s "$CHART_OUT/chart-report.md" "$EN/chart-report.md"; then
+    pass "enemy/chart.mmd and chart-report.md match the model"
+  else
+    fail "enemy/chart.mmd or chart-report.md is stale; run 'node verification/enemy/chart.mjs' and commit (compare with $CHART_OUT/)"
+  fi
+else
+  fail "enemy/chart.mjs failed (see $CHART_OUT/chart.log)"
+fi
+
 echo "== enemy: TLC mutants (each must break its property)"
 for cfg in "$EN"/mutants/M*.cfg; do
   name="$(basename "$cfg" .cfg)"

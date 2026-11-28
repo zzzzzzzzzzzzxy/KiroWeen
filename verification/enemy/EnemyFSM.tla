@@ -145,11 +145,6 @@ CheckView == << wave, zombieHp, enemyId, hp, maxHp, shield, maxShield,
                 IF phase = "windup_melee" THEN windupStartedInRange ELSE FALSE,
                 equipped, draftChoices, dodgeCritReady, StepFlags >>
 
-ChartView == << wave, zombieHp, enemyId, hp, shield, phase, phaseElapsedMs,
-                phaseDurationMs, aoeZone, vulnMult, healInterruptAccDmg,
-                comboPatternIdx, outcome, meleeCooldownMs, healCooldownMs,
-                distStep, stunReason >>
-
 NoStep == [
   kind |-> "init",
   action |-> "none",
@@ -165,8 +160,7 @@ NoStep == [
   invalidChoose |-> FALSE,
   chooseWrong |-> FALSE,
   critMisuse |-> FALSE,
-  seamPhaseDrift |-> FALSE,
-  seamPhaseChanged |-> FALSE
+  seamPhaseDrift |-> FALSE
 ]
 
 Init ==
@@ -240,8 +234,7 @@ Ghost0 == [
   invalidMeleeOutcome |-> FALSE,
   preemptedHealOrMelee |-> FALSE,
   critMisuse |-> FALSE,
-  seamPhaseDrift |-> FALSE,
-  seamPhaseChanged |-> FALSE
+  seamPhaseDrift |-> FALSE
 ]
 
 SpawnNext(st) ==
@@ -445,8 +438,7 @@ SeamArc(st) ==
                    EnterStunned(s2, OVERLOAD_STUN_MS, VULN_NORMAL, "overload")
                  ELSE
                    s2
-       IN [s3 EXCEPT !.seamPhaseChanged = st.seamPhaseChanged \/ (s3.phase # st.phase),
-                     !.seamPhaseDrift = st.seamPhaseDrift \/ (s3.phase # st.phase /\ ~interrupted)]
+       IN [s3 EXCEPT !.seamPhaseDrift = st.seamPhaseDrift \/ (s3.phase # st.phase /\ ~interrupted)]
 
 (***************************************************************************)
 (* applyPlayerActions(battle, events, zombie, _nowMs)                      *)
@@ -571,8 +563,7 @@ ApplyPlayerActions ==
                                    !.mutatedAfterOutcome = mutAfter,
                                    !.mutatedWhileDrafting = mutDraft,
                                    !.critMisuse = st1.critMisuse,
-                                   !.seamPhaseDrift = st1.seamPhaseDrift,
-                                   !.seamPhaseChanged = st1.seamPhaseChanged]
+                                   !.seamPhaseDrift = st1.seamPhaseDrift]
          /\ UNCHANGED << zombieHp >>
 
 (***************************************************************************)
@@ -955,7 +946,5 @@ CritReadyValid ==
 CritConsumedOnlyByHit == ~step.critMisuse
 
 SeamArcKeepsPhase == ~step.seamPhaseDrift
-
-SeamArcKeepsPhaseLiteral == ~step.seamPhaseChanged
 
 =============================================================================

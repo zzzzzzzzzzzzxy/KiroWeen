@@ -34,7 +34,7 @@ No output means the verification still matches the covered code. If there is out
 
 ```sh
 npm run verify                  # lock-frame + enemy FSM TLC baseline, mutants, and conformance tests
-npm run verify -- --quick       # skips the slow lock-frame hits.cfg, runs all enemy FSM checks
+npm run verify -- --quick       # skips the slow lock-frame hits.cfg, runs all enemy FSM checks (the state chart check included)
 npm run verify -- --mutate-code # also applies mutants/M*.patch to src/ and expects conformance tests to catch each break (requires clean src/)
 npm run check:mutants           # every mutants/*.patch must still git apply --check; CI runs this and it must pass
 ```
@@ -44,15 +44,16 @@ Requires Java 11+ and `verification/.tools/tla2tools.jar` pinned in `verificatio
 ## How to read results and separate real bugs from modeling errors
 
 - `ok` lines: property or mutant check behaved as expected.
-- `FAIL ... -> <Property>` in TLC: the model broke an invariant. Read the counterexample trace with the `/statechart` skill (which produces the shortest path in plain words) and replay the exact sequence of `applyPlayerActions`, `tickBattle`, and zombie moves as a test against `src/combat/enemy.ts`.
+- `FAIL ... -> <Property>` in TLC: the model broke an invariant. Read the counterexample trace in the output file named in the FAIL line (TLC prints the shortest path as numbered `State N` blocks) and replay the exact sequence of `applyPlayerActions`, `tickBattle`, and zombie moves as a test against `src/combat/enemy.ts`.
   - If the real code reproduces the failure, it is a **real bug**: report the counterexample in the code's terms in `verification/enemy/REPORT.md` and `open-questions.md`, and do not weaken the property or hide it in the model.
   - If the real code does not fail, suspect a **modeling error**: compare the failing TLA+ action line-by-line against `src/combat/enemy.ts` using `verification/enemy/MAPPING.md`.
+- `FAIL enemy/chart.mmd or chart-report.md is stale`: the model changed but the committed chart did not. Run `node verification/enemy/chart.mjs`, read the `git diff` of `chart.mmd` and `chart-report.md` to confirm the new states and arrows are what the change intended, update the chart in `REPORT.md`, and commit. This step runs on every `npm run verify`, `--quick` included; it adds about 15 seconds.
 - `FAIL M<n>: wanted <P> violated, got pass`: a mutant was no longer caught. Either the model drifted or the property became too weak. Fix the model or invariant.
 - `FAIL conformance.test.ts`: the real TypeScript code violated an invariant or hung (for example, an IEEE 754 floating-point precision edge not visible in the integer TLA+ model). Treat it as a real code finding unless the test oracle itself is demonstrably wrong against `m2-plan.md` / `GLOSSARY.md`.
 
 ## After an intended change
 
 1. Update `EnemyFSM.tla`, `MAPPING.md`, `mutants/M*.cfg`, `mutants/M*.patch` (verify `git apply --check verification/enemy/mutants/*.patch`), and `conformance.test.ts`.
-2. Regenerate the statechart with `/statechart` from `verification/enemy/chart.cfg` and `verification/enemy/chart.view.mjs`, and update `verification/enemy/chart.mmd` and `verification/enemy/REPORT.md`. The chart in REPORT.md was redrawn for the M3 model (`8a83e14`) without the `/statechart` tool; the method is written in the chart section of REPORT.md.
+2. Regenerate the state chart with `node verification/enemy/chart.mjs` (it runs TLC on `verification/enemy/chart.cfg`, maps the exported states through `verification/enemy/chart.view.mjs`, and writes `verification/enemy/chart.mmd` and `verification/enemy/chart-report.md`; pass `--java <path>` if `java` is not on the PATH). If the change adds a state, phase or transition, extend `chart.view.mjs` first so the new transition gets an arrow. Then paste the new `chart.mmd` into the chart section of `verification/enemy/REPORT.md` and update its numbers.
 3. Confirm `npm run verify -- --mutate-code` passes completely (`verify: all checks as expected`).
 4. Advance the sync commit in this skill only after confirming everything above at that commit.

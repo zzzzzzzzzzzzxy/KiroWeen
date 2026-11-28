@@ -6,7 +6,7 @@
 
 ## 结论
 
-1. **没有发现现有代码违反性质。** 基线配置在 213,905 个去重状态（5,739,798 个生成状态，约 1.5 分钟）内，M2 的全部性质与 M3 新增的 7 条性质都成立；21 个故意改坏的变体（`M1`–`M21`）在模型和真实代码补丁上都被抓到。
+1. **没有发现现有代码违反性质。** 基线配置在 212,568 个去重状态（5,703,853 个生成状态，约 1.5 分钟）内，M2 的全部性质与 M3 新增的 7 条性质都成立；21 个故意改坏的变体（`M1`–`M21`）在模型和真实代码补丁上都被抓到。
 2. **发现过一处 spec 自相矛盾，不是代码违反，已裁定**：`m3-plan.md` §4 第 6 条原文“交界电弧不改变 `phase`”与 G-24“对吟唱回血累计满 40 就打断”字面冲突（`open-questions.md` `M3-T4-Q1`）。用户 2026-11-27 裁定改 §4 第 6 条措辞与 G-24 一致，代码按 G-24 实现是对的，不改 `src/` 与模型性质。基线检查的 `SeamArcKeepsPhase` 现在与 §4 第 6 条同义，字面版预期反例已删除。
 3. **修正了 M2 模型的一处与代码不符**：非处刑官命中后，M2 模型写成 `distStep < 2` 进 `EnterIdleReady`，代码是 `hitDist <= engageDistPx`（`distStep = 0`）。已改成 `distStep = 0`，见 `MAPPING.md`。
 4. M2 的 `M2-T5-Q1` 浮点死循环修复（`DIST_EPS`）在 M3 代码里仍在，真实视口终止性检查继续通过。
@@ -101,7 +101,7 @@
 - 阶段范围：Wave 1 `penitent`、Wave 2 `shield_knight`、Wave 3 `executioner`，7 种 `EnemyPhase`，外加选牌（`draftChoices` 非空）。
 - 数值缩放：`ZOMBIE_MAX_HP = 50`、`PENITENT_MAX_HP = 12`、`SHIELD_KNIGHT_MAX_HP = 16`、`SHIELD_KNIGHT_SHIELD = 8`、`EXECUTIONER_MAX_HP = 24`、`DEFLECT_DAMAGE = 1`、`HEAL_INTERRUPT_DMG = 8`、`EXECUTIONER_AOE_DAMAGE = 35`；动作伤害 `SLASH = SAW = SEAM_ARC = 4`、`RIP = 8`、`OVERLOAD = 12`，`SPLICE_HEAL_HP = 20`、`SPLICE_DODGE_CRIT_MULT = 3`；时间参数缩为 `DtSet = {1, 2, 3}` 等，同 M2。
 - 贴片范围：`SpliceIds` 只放 4 个：有敌人侧效果的 `recoil_spring_boots`（蓄势）、`charged_iron_maiden`（免费紫电）、`seam_arc_splice`（交界电弧），加 `double_edge_saw` 当没有敌人侧效果的代表。
-- 状态数：5,739,798 个生成状态，213,905 个去重状态，TLC 约 1.5 分钟。折叠视图 `CheckView` 去掉不影响不变量的 `step.kind`、`step.action`、`step.isParrying`，且只在 `windup_melee` 时区分 `windupStartedInRange`；不折叠是约 147 万去重状态、约 12 分钟。
+- 状态数：5,703,853 个生成状态，212,568 个去重状态，TLC 约 1.5 分钟（M4-T3 删掉没人读的幽灵标记 `seamPhaseChanged` 后，从 5,739,798 / 213,905 降到这个数）。折叠视图 `CheckView` 去掉不影响不变量的 `step.kind`、`step.action`、`step.isParrying`，且只在 `windup_melee` 时区分 `windupStartedInRange`；不折叠是约 147 万去重状态、约 12 分钟。
 - 事件序列：单事件 `slash`、`saw`、`rip`、`overload`、`seam_arc`，两事件组合 `slash+overload`、`rip+slash`、`saw+rip`、`seam_arc+slash`。
 
 **不覆盖（及由谁覆盖）：**
@@ -118,11 +118,11 @@
 
 这张图已按当前 `EnemyFSM.tla` 重画，覆盖 M3 新增的 `drafting`（选牌，Wave 1 与 Wave 2 击败后各一个）、`chooseSplice`、`dodge`、蓄势（`dodgeCritReady`）、交界电弧累计打断吟唱和带电铁处女的免费紫电。上一版是 M2 基线 `68a3d5b`，没有这些。
 
-本机没有 `/statechart` 工具，所以图由一次性脚本从 TLC 的状态导出（`-dump dot,actionlabels`）生成：状态名与箭头文字取自 `chart.view.mjs`（变量与状态名用代码里的写法），脚本本身不入库。重画步骤：用 `chart.cfg` 跑 TLC 并导出，按 `chart.view.mjs` 的 `state`、`flag`、`step`、`flagStep` 把每个状态与每条迁移映射成图上的节点和箭头，相同（起点、终点、文字）合并。图的 Mermaid 语法用 mermaid 11 的解析器检查通过，没有渲染成图片做目视检查。
+图由 `chart.mjs`（只用 Node 内置模块）生成，不用 `/statechart`：脚本用 `chart.cfg` 跑 TLC 并导出状态（`-dump dot,actionlabels`），按 `chart.view.mjs` 的 `state`、`flag`、`step`、`flagStep` 把每个状态与每条迁移映射成图上的节点和箭头，相同（起点、终点、文字）合并，同时写出 `chart-report.md`（状态数、箭头数、成立的性质）。状态名与箭头文字取自 `chart.view.mjs`（变量与状态名用代码里的写法）。重画：`node verification/enemy/chart.mjs`，需要 `verification/.tools/tla2tools.jar` 和 Java（`--java` 或环境变量 `JAVA` 指定）。`npm run verify` 的 enemy 段每次都重新生成到临时目录，与库里的 `chart.mmd`、`chart-report.md` 逐字节比对，不一致报 `FAIL`，`--quick` 也会跑这一步。M3 重画时图的 Mermaid 语法用 mermaid 11 的解析器检查过，没有渲染成图片做目视检查；M4-T3 入库脚本后重新生成的 `chart.mmd` 与 M3 版逐字节相同。
 
 `chart.cfg` 的变化：
 
-- 去掉 `VIEW ChartView`。`ChartView` 不含 `equipped`、`draftChoices`、`dodgeCritReady`，带它跑 TLC 只保留每组折叠状态里的一个代表，装备分支会被漏掉。现在导出的是完整状态图：60,090 个去重状态（862,377 个生成状态），TLC 约 40 秒，下面 17 条不变式全部成立、无死锁。`EnemyFSM.tla` 里的 `ChartView` 因此不再被引用，本票不改模型，留着没动。
+- 去掉 `VIEW`。原来的 `ChartView` 不含 `equipped`、`draftChoices`、`dodgeCritReady`，带它跑 TLC 只保留每组折叠状态里的一个代表，装备分支会被漏掉，所以改成导出完整状态图：60,039 个去重状态（861,612 个生成状态），TLC 约 15 秒，下面 17 条不变式全部成立、无死锁。`EnemyFSM.tla` 里没人引用的 `ChartView`、`SeamArcKeepsPhaseLiteral`、幽灵标记 `seamPhaseChanged` 已在 M4-T3 删除，数字比删除前少 51 个去重状态（60,090 → 60,039）。
 - 不变式列表补上 M3 的 7 条（`DraftOnlyAfterWave12`、`FrozenWhileDrafting`、`EquippedValid`、`ChooseSpliceEffect`、`CritReadyValid`、`CritConsumedOnlyByHit`、`SeamArcKeepsPhase`）。
 - 三个缩放常量：`SEAM_ARC_DAMAGE = 1`（累计一次未达 `SHIELD_KNIGHT_HEAL_INTERRUPT_DMG = 2`，才能画出“只累计不打断”）、`SHIELD_KNIGHT_MAX_HP = 8`、`EXECUTIONER_MAX_HP = 8`（带蓄势的顺劈与逆向拔刀、逆向拔刀破盾不会一击致死，才能画出消耗蓄势与破盾僵直）。
 
@@ -267,4 +267,5 @@ stateDiagram-v2
 npm run verify                  # 运行锁帧 + 敌人状态机全部验证
 npm run verify -- --quick       # 跳过耗时较长的锁帧 hits.cfg，仍跑全部敌人验证
 npm run verify -- --mutate-code # 同时把 M1–M21 补丁打到 src/ 验证能抓到（需工作区干净）
+node verification/enemy/chart.mjs # 模型改了以后重画 chart.mmd 与 chart-report.md，再把 chart.mmd 贴进上面的状态图
 ```

@@ -33,7 +33,7 @@
 | `:641-643` 循环内 `if (outcome !== 'ongoing' \|\| isDrafting(battle)) break;` | `ActionLoop` 开头两个守卫：击败 Wave 1 / 2 后后续事件不再作用于任何敌人 |
 | `:646-648` `burnout` | 无伤害无状态变更，不建模 |
 | `:650-655` `seam_arc`：装备 `seam_arc_splice`（`mods.seamArcEnabled`）才调 `resolveSeamArc`，无射程判定 | `ev = "seam_arc"`：`SeamArcEquipped(st)` 才调 `SeamArc(st)`，不看 `distStep` |
-| `:580-619` `resolveSeamArc`：`15 × vulnMult`，先扣盾后扣 HP，击败走 `handleEnemyDefeated`，破盾启动回血周期，`channel_heal` 只累计 `healInterruptAccDmg`，满 `SHIELD_KNIGHT_HEAL_INTERRUPT_DMG` 才 `enterIdleReadyOrApproach`，不进 `stunned` | `SeamArc(st)`；`M19` 让它像紫电一样进 `stunned`；幽灵标记 `seamPhaseDrift` / `seamPhaseChanged` |
+| `:580-619` `resolveSeamArc`：`15 × vulnMult`，先扣盾后扣 HP，击败走 `handleEnemyDefeated`，破盾启动回血周期，`channel_heal` 只累计 `healInterruptAccDmg`，满 `SHIELD_KNIGHT_HEAL_INTERRUPT_DMG` 才 `enterIdleReadyOrApproach`，不进 `stunned` | `SeamArc(st)`；`M19` 让它像紫电一样进 `stunned`；幽灵标记 `seamPhaseDrift` |
 | `:657-663` `slash` / `saw` / `rip`：`dist > attackRangePx` 为 `whiff` | `IF st.distStep = 2 THEN ActionLoop(...)`（空挥不消耗蓄势） |
 | `:665-676` `(slash \| saw) && shield > 0`：`deflect` 固定扣 `DEFLECT_DAMAGE`，不消耗蓄势 | `ev \in {"slash", "saw"} /\ st.shield > 0` |
 | `:677-709` `rip && shield > 0`：`strikeDamage`（消耗蓄势）后 `shatter`，G-17 仅 `phase !== 'stunned'` 时进 `SHATTER_STUN_MS` | `ev = "rip" /\ st.shield > 0`：`Strike(st, ev)`、`EnterStunned` 守卫（`M4` 强覆盖） |
@@ -81,7 +81,7 @@ M2 模型在非处刑官命中后写成 `distStep < 2` 进 `EnterIdleReady`，�
 | :--- | :--- |
 | `stunReason` | 区分 `stunned` 来自 `"parry"`、`"overload"`、`"shatter"` 还是 `"none"`，用于 `VulnMultValid` |
 | `windupResolved`、`aoeResolved` | 记录单次 `windup_melee` 与 `windup_aoe` 是否已完成结算，用于 `MeleeAtMostOnce` 与 `AoeExactOnce` |
-| `step` | 记录 `doubleWindup`、`invalidMeleeOutcome`、`invalidAoeOutcome`、`missedHealInterrupt`、`preemptedHealOrMelee`、`stunMutated`、`mutatedAfterOutcome`、`mutatedWhileDrafting`、`invalidChoose`、`chooseWrong`、`critMisuse`、`seamPhaseDrift`、`seamPhaseChanged` |
+| `step` | 记录 `doubleWindup`、`invalidMeleeOutcome`、`invalidAoeOutcome`、`missedHealInterrupt`、`preemptedHealOrMelee`、`stunMutated`、`mutatedAfterOutcome`、`mutatedWhileDrafting`、`invalidChoose`、`chooseWrong`、`critMisuse`、`seamPhaseDrift` |
 
 ## 模型检查用的视图
 
