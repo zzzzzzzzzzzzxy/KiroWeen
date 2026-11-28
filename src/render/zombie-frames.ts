@@ -29,6 +29,35 @@ export const ZOMBIE_POSES: readonly ZombiePose[] = [
 
 const DEG_TO_RAD = Math.PI / 180;
 
+export interface ZombieArmPoints {
+  shoulderX: number;
+  shoulderY: number;
+  handX: number;
+  handY: number;
+}
+
+export function zombieArmPoints(
+  frameIndex: number,
+  x: number,
+  groundY: number,
+  Hz: number,
+): ZombieArmPoints {
+  const idx = ((Math.floor(frameIndex) % 12) + 12) % 12;
+  const pose = ZOMBIE_POSES[idx];
+  const hipY = groundY - 0.42 * Hz;
+  const leanRad = pose.lean * DEG_TO_RAD;
+  const armRad = pose.arm * DEG_TO_RAD;
+  const shoulderX = x + Math.sin(leanRad) * 0.33 * Hz;
+  const shoulderY = hipY - Math.cos(leanRad) * 0.33 * Hz;
+  const armLen = 0.24 * Hz;
+  return {
+    shoulderX,
+    shoulderY,
+    handX: shoulderX + Math.sin(armRad) * armLen,
+    handY: shoulderY + Math.cos(armRad) * armLen,
+  };
+}
+
 export function drawZombie(
   ctx: CanvasRenderingContext2D,
   frameIndex: number,
@@ -92,11 +121,12 @@ export function drawZombie(
   ctx.arc(headX, headY, 0.1 * Hz, 0, Math.PI * 2);
   ctx.fill();
 
-  const shoulderX = hipX + Math.sin(leanRad) * 0.33 * Hz;
-  const shoulderY = hipY - Math.cos(leanRad) * 0.33 * Hz;
-  const armLen = 0.24 * Hz;
-  const handX = shoulderX + Math.sin(armRad) * armLen;
-  const handY = shoulderY + Math.cos(armRad) * armLen;
+  const { shoulderX, shoulderY, handX, handY } = zombieArmPoints(
+    frameIndex,
+    x,
+    groundY,
+    Hz,
+  );
 
   ctx.strokeStyle = flashing
     ? '#ffffff'
@@ -150,23 +180,6 @@ export function drawZombie(
       0.36 * Math.PI,
     );
     ctx.stroke();
-    ctx.restore();
-  }
-
-  if (flags?.burnoutActive) {
-    const t = ((flags.nowMs ?? 0) % 600) / 600;
-    ctx.save();
-    for (let i = 0; i < 3; i++) {
-      const phase = (t + i / 3) % 1;
-      const sx = handX + Math.sin(phase * Math.PI * 2 + i) * 0.06 * Hz;
-      const sy = handY - phase * 0.28 * Hz;
-      const sr = (0.04 + phase * 0.05) * Hz;
-      ctx.globalAlpha = (1 - phase) * 0.72;
-      ctx.fillStyle = i === 0 ? '#7f1d1d' : '#1f1f1f';
-      ctx.beginPath();
-      ctx.arc(sx, sy, sr, 0, Math.PI * 2);
-      ctx.fill();
-    }
     ctx.restore();
   }
 }

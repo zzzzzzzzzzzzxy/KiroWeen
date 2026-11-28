@@ -16,8 +16,13 @@ import {
 import type { DamageNumbers } from './damage-numbers';
 import type { Layout } from './layout';
 import { drawSplicePicker } from './splice-picker';
-import { drawTurntable, type TurntableViewState } from './turntable-view';
-import { drawZombie } from './zombie-frames';
+import {
+  drawTurntable,
+  needleTipPoint,
+  type TurntableViewState,
+} from './turntable-view';
+import type { Vfx, VfxAnchors, VfxPoint } from './vfx';
+import { drawZombie, zombieArmPoints } from './zombie-frames';
 
 export type { BattleRenderView, Rect };
 
@@ -28,6 +33,25 @@ export interface Stage1RenderState {
   songLoading: boolean;
   battle?: BattleRenderView;
   draftChoices?: readonly SpliceId[];
+  vfx?: Vfx;
+}
+
+export function vfxAnchors(
+  layout: Layout,
+  frameIndex: number,
+  zombieX: number,
+  enemyX: number,
+): VfxAnchors {
+  const { W, groundY, Hz, disc } = layout;
+  const u = Math.min(Hz, 0.55 * W);
+  const arm = zombieArmPoints(frameIndex, zombieX, groundY, Hz);
+  return {
+    needle: needleTipPoint(layout),
+    shield: { x: enemyX - 0.16 * u, y: groundY - 0.34 * u },
+    hand: { x: arm.handX, y: arm.handY },
+    discUnit: disc.R,
+    fieldUnit: Hz,
+  };
 }
 
 export function fs(k: number, layout: Layout): number {
@@ -85,7 +109,7 @@ export function drawBattlefield(
   stumpFlashing = false,
   zombieFlags?: { isParrying: boolean; burnoutActive: boolean; nowMs: number },
   battle?: BattleRenderView,
-): void {
+): VfxPoint {
   const { W, bfH, groundY, Hz, stump } = layout;
 
   ctx.fillStyle = '#262626';
@@ -123,6 +147,8 @@ export function drawBattlefield(
     drawGroundAoeCountdown(ctx, layout, enemy);
     drawEnemyOverheadHud(ctx, layout, enemy, enemyCenterX, topY);
   }
+
+  return { x: enemyCenterX, y: topY };
 }
 
 export function draw(
@@ -152,7 +178,7 @@ export function draw(
   if (shake.x !== 0 || shake.y !== 0) {
     ctx.translate(shake.x, shake.y);
   }
-  drawBattlefield(
+  const enemyTop = drawBattlefield(
     ctx,
     layout,
     state,
@@ -168,6 +194,8 @@ export function draw(
   ctx.restore();
 
   drawTurntable(ctx, layout, state.theta, turntableView);
+
+  renderState.vfx?.draw(ctx, enemyTop);
 
   if (pickerChoices) {
     drawSplicePicker(ctx, layout, pickerChoices);

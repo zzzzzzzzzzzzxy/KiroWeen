@@ -245,3 +245,68 @@ export const SHAKE_MS = {
   zombieHit: 100,
   burnout: 120,
 } as const;
+
+export const VFX_SEED = 20261129;
+export const VFX_POOL_MAX = 160;
+export const VFX_BOLT_POINTS_MAX = 12;
+
+export const VFX = {
+  sparks: {
+    count: 12,
+    speedMin: 1.6,
+    speedMax: 4.2,
+    coneRad: 1.25,
+    gravity: 5.5,
+    drag: 1.8,
+    lifeMinMs: 160,
+    lifeMaxMs: 380,
+    sizePx: 3,
+    streak: 0.045,
+    colors: ['#fff3c4', '#ffd166', '#ff9f43', '#ff6b35'],
+  },
+  bolt: {
+    points: 8,
+    lifeMs: 190,
+    widthPx: 4,
+    offset: 0.06,
+    reach: 1,
+    glowRatio: 3.2,
+    coreColor: '#f5ecff',
+    glowColor: '#a855f7',
+  },
+  lightBolt: {
+    points: 5,
+    lifeMs: 120,
+    widthPx: 2,
+    offset: 0.045,
+    reach: 0.55,
+    glowRatio: 3,
+    coreColor: '#f5ecff',
+    glowColor: '#a855f7',
+  },
+  shatter: {
+    count: 14,
+    speedMin: 0.5,
+    speedMax: 1.7,
+    coneRad: 2.4,
+    gravity: 3.6,
+    spin: 14,
+    lifeMinMs: 380,
+    lifeMaxMs: 720,
+    sizeMin: 0.014,
+    sizeMax: 0.034,
+    colors: ['#ffffff', '#e2e8f0', '#7dd3fc', '#38bdf8'],
+  },
+  smoke: {
+    ratePerSec: 56,
+    riseMin: 0.35,
+    riseMax: 0.9,
+    driftMax: 0.12,
+    lifeMinMs: 650,
+    lifeMaxMs: 1100,
+    sizeStart: 0.042,
+    sizeGrowth: 2.6,
+    alpha: 0.85,
+    colors: ['#050505', '#101010', '#1c1c1c', '#3b0f0f'],
+  },
+} as const;

@@ -18,3 +18,4 @@
 | 2026-11-26 | M3-T2 | 新名词 `windupStartedInRange`、`setHeat`、`draftChoices` 等未进 `GLOSSARY.md`。待变检查：M4-T2 的类型字面量检查（G-44） | retro | 机械 | 1 |
 | 2026-11-27 | ops#28 | 提交 `dffcc0b` 属于 ops#28，前缀却写 `M3-T4:`。待变检查：`AGENTS.md` 前缀规则（G-46，已写）与 M4-T2 的 CI 前缀检查 | retro | 机械 | 1 |
 | 2026-11-27 | M3 retro | 桥关键词关卡把“M3 已合并到 main”误判为合并请求退回。留档不改：关卡偏保守是对的 | suzy | 机械 | 1 |
+| 2026-11-29 | M4-T4 | 涉及文件漏列：总览未列 `audio-engine.test.ts`、`audio-fake.ts`、`tests/e2e/sfx_m4_t4.py`、`acceptance/m4-t4/` 与 `.gitignore`，均为单测、压测与截图的直接后续 | suzy 核对 | 判断 | 4 |

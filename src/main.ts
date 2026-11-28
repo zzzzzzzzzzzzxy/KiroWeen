@@ -7,6 +7,7 @@ import {
   type SfxCounts,
   type SfxCue,
 } from './audio/combat-sfx';
+import { mulberry32 } from './audio/sample-gen';
 import { loadSong } from './audio/song';
 import {
   applyPlayerActions,
@@ -50,10 +51,18 @@ import {
   draw,
   getMuteButtonRect,
   getTopHudRects,
+  vfxAnchors,
   type Rect,
 } from './render/renderer';
 import { computeDraftCardRects, hitTestDraftCard } from './render/splice-picker';
-import { SHAKE_MS, STUMP_FLASH_MS } from './tuning';
+import {
+  Vfx,
+  type VfxCounts,
+  vfxCuesForAction,
+  vfxCuesForFeedback,
+  type VfxCue,
+} from './render/vfx';
+import { SHAKE_MS, STUMP_FLASH_MS, VFX_SEED } from './tuning';
 
 type RunPhase = 'ready' | 'playing' | 'drafting' | 'victory' | 'defeat';
 type GrabSource = 'none' | 'pointer' | 'wheel';
@@ -119,12 +128,7 @@ interface NjDebugSnapshot {
   draftChoices: { id: SpliceId; name: string; sector: SectorId }[];
   equippedSplices: string[];
   sfxCounts: SfxCounts;
-  vfxCounts: {
-    sparks: number;
-    lightningBolts: number;
-    shatterParticles: number;
-    smokeParticles: number;
-  };
+  vfxCounts: VfxCounts;
   stats: {
     elapsedActiveMs: number;
     maxStreak: number;
@@ -195,6 +199,7 @@ const battle = createBattle({
 });
 const audio = new AudioEngine();
 const damageNumbers = new DamageNumbers();
+const vfx = new Vfx(mulberry32(VFX_SEED));
 
 const params = new URLSearchParams(window.location.search);
 const isDebug = params.get('debug') === '1';
@@ -217,6 +222,18 @@ function fireSfx(cues: readonly SfxCue[]): void {
   for (let i = 0; i < cues.length; i++) {
     tallySfx(sfxCounts, cues[i]);
     audio.playSfx(cues[i]);
+  }
+}
+
+function currentVfxAnchors() {
+  return vfxAnchors(layout, state.frameIndex, state.x, battle.enemy.x);
+}
+
+function fireVfx(cues: readonly VfxCue[]): void {
+  if (cues.length === 0) return;
+  const anchors = currentVfxAnchors();
+  for (let i = 0; i < cues.length; i++) {
+    vfx.spawn(cues[i], anchors);
   }
 }
 
@@ -268,6 +285,7 @@ const hud = isDebug ? new DebugHud() : null;
 
 function enterDrafting(): void {
   runPhase = 'drafting';
+  vfx.setEmitting(false);
   clearForDrafting(state);
   grabSource = 'none';
   audio.release();
@@ -291,6 +309,7 @@ function pickDraftCard(x: number, y: number): boolean {
   chooseSplice(battle, battle.draftChoices[index]);
   modifiers = computeModifiers(battle.equipped);
   runPhase = 'playing';
+  vfx.setEmitting(true);
   lastDodgeCritReady = battle.dodgeCritReady;
   return true;
 }
@@ -302,6 +321,7 @@ function handleBattleFeedback(
   for (let i = 0; i < feedbacks.length; i++) {
     const fb = feedbacks[i];
     fireSfx(sfxCuesForFeedback(fb));
+    fireVfx(vfxCuesForFeedback(fb));
     switch (fb.type) {
       case 'hit': {
         if (fb.actionType === 'slash') {
@@ -407,6 +427,7 @@ function handleBattleFeedback(
       }
       case 'victory': {
         runPhase = 'victory';
+        vfx.setEmitting(false);
         endGrab(state);
         grabSource = 'none';
         audio.release();
@@ -415,6 +436,7 @@ function handleBattleFeedback(
       }
       case 'defeat': {
         runPhase = 'defeat';
+        vfx.setEmitting(false);
         endGrab(state);
         grabSource = 'none';
         audio.release();
@@ -429,6 +451,7 @@ function reactToActions(events: readonly ActionEvent[], nowMs: number): void {
   for (let i = 0; i < events.length; i++) {
     const ev = events[i];
     fireSfx(sfxCuesForAction(ev));
+    fireVfx(vfxCuesForAction(ev));
     switch (ev.type) {
       case 'slash': {
         actionCounts.slash += 1;
@@ -539,12 +562,7 @@ if (isDebug && latency) {
         equippedSplices: [...battle.equipped],
         sfxCounts: { ...sfxCounts },
 
-        vfxCounts: {
-          sparks: 0,
-          lightningBolts: 0,
-          shatterParticles: 0,
-          smokeParticles: 0,
-        },
+        vfxCounts: vfx.counts(),
         stats: {
           elapsedActiveMs,
           maxStreak: state.hitsNormal + state.hitsCrit,
@@ -715,6 +733,11 @@ function frame(now: number): void {
     }
   }
 
+  if (runPhase === 'playing' && state.burnoutActive) {
+    vfx.emitSmoke(currentVfxAnchors().hand, dt * 1000, layout.Hz);
+  }
+  vfx.update(dt * 1000);
+
   const shake =
     now < shakeUntilMs
       ? {
@@ -738,6 +761,7 @@ function frame(now: number): void {
     shake,
     stumpFlashing: now < stumpFlashUntilMs,
     songLoading,
+    vfx,
     draftChoices: runPhase === 'drafting' ? battle.draftChoices : undefined,
     battle: {
       wave: battle.wave,

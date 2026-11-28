@@ -24,6 +24,13 @@ export interface TurntableViewState {
   splices?: readonly SpliceId[];
 }
 
+export function needleTipPoint(layout: Layout): { x: number; y: number } {
+  return {
+    x: layout.disc.cx,
+    y: layout.disc.cy - 0.87 * layout.disc.R,
+  };
+}
+
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
