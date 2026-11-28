@@ -4,6 +4,7 @@ import type {
   EnemyPhase,
   EnemyState,
 } from '../combat/enemy';
+import type { SpliceId } from '../combat/roguelike';
 import type { Layout } from './layout';
 
 export interface Rect {
@@ -20,6 +21,8 @@ export interface BattleRenderView {
   enemy: EnemyState;
   enemyFlashing: boolean;
   outcome: BattleOutcome;
+  equipped: readonly SpliceId[];
+  dodgeCritReady: boolean;
 }
 
 export interface BattleVisualPulse {
@@ -65,6 +68,20 @@ const tracker: TrackerState = {
   parryRingUntilMs: 0,
   shatterRingUntilMs: 0,
 };
+
+export function resetBattleVisualPulse(): void {
+  tracker.initialized = false;
+  tracker.lastNowMs = 0;
+  tracker.lastWave = 0;
+  tracker.lastZombieHp = 0;
+  tracker.lastEnemyHp = 0;
+  tracker.lastEnemyShield = 0;
+  tracker.lastEnemyPhase = null;
+  tracker.zombieFlashUntilMs = 0;
+  tracker.shieldGlintUntilMs = 0;
+  tracker.parryRingUntilMs = 0;
+  tracker.shatterRingUntilMs = 0;
+}
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));

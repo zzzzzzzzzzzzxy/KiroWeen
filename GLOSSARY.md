@@ -80,7 +80,6 @@ M1 及更早的文档（`PROJECT.md`、`CHECKPOINT.md`、`TEST_INFRA.md` 等）�
 | 胜利 | `RunPhase` `victory` | 断头台处刑官 HP 归零，本局结束。 |
 | 战败 | `RunPhase` `defeat` | 僵尸 HP 归零，本局结束。 |
 | 战斗中 | `RunPhase` `playing` | 转盘可操作、敌人正在行动的阶段。 |
-| 待开局 | `RunPhase` `ready` | `RunPhase` 里预留、当前不会进入的阶段；T6 删除该值时一并删本词条。 |
 | 战斗进行中 | `BattleOutcome` `ongoing` | 僵尸与当前敌人 HP 都未归零，战斗继续；另两个值 `victory`、`defeat` 与 `RunPhase` 同名同义。 |
 | 选牌 | `RunPhase` `drafting` | Wave 1 / Wave 2 敌人被击败后、下一名敌人出场前的暂停，玩家从 3 张黑胶采样贴片中选 1 张。 |
 | 交战距离 | — | 敌人停止逼近、转入待命的距离，不超过攻击射程。 |
@@ -137,8 +136,13 @@ M1 及更早的文档（`PROJECT.md`、`CHECKPOINT.md`、`TEST_INFRA.md` 等）�
 | 紫电闪电 | `lightningBolts` | 过载尸电爆发（及交界电弧）从唱针方向劈向敌人头顶的锯齿折线。 |
 | 破盾碎片 | `shatterParticles` | 破盾时从白盾处飞散的碎片。 |
 | 烧断黑烟 | `smokeParticles` | 肌腱烧断期间从僵尸手臂冒出的黑烟。 |
-| 贴片徽章 | `hudSplices` | 顶部 HUD 上每张已装备贴片的小标识。 |
-| 结算面板 | `endModal` | 胜利或战败后画布内弹出的统计与署名面板。 |
+| 贴片徽章 | `hudSplices` | 顶部 HUD 上每张已装备贴片的小标识，在 Wave / HP 下一行，扇区颜色打底、写短名（双刃、倒钩、电弧、弹簧靴、铁处女、尸油）；反冲弹簧靴的徽章在蓄势就绪时高亮。 |
+| 结算面板 | `endModal` | 胜利或战败后画布内弹出的面板：标题、五项统计、到达波次、剩余 HP、署名行与重开按钮。 |
 | 一键重开 | `restartBtn` | 结算面板解锁后点按钮或按下转盘区，不刷新页面重新开局。 |
 | 最高连斩 | `maxStreak` | 一局内连续造成伤害的最长次数；间隔超过 1000 ms 或僵尸受击即断。 |
+| 耗时 | `elapsedActiveMs` | 一局里处于 `playing` 的累计时间，选牌不计，显示为 `m:ss.s`。 |
+| 弹反次数 | `parries` | 一局内完美弹反的次数。 |
+| 拔刀次数 | `rips` | 一局内实际命中的逆向拔刀次数（含破盾），空挥不算。 |
+| 紫电爆发次数 | `overloads` | 一局内过载尸电爆发命中的次数，含带电铁处女的免费紫电，交界电弧不算。 |
+| 署名 | `ATTRIBUTION` | 结算面板底部的曲目署名行（`creditShown` 表示它是否已显示）。 |
 | 调参面 | `src/tuning.ts` | 集中存放表现层手感参数的文件，改完热更新即可试。 |

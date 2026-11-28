@@ -13,6 +13,12 @@ import {
   type BattleRenderView,
   type Rect,
 } from './battle-view';
+import {
+  computeSpliceBadgeRects,
+  drawEndModal,
+  drawSpliceBadges,
+  type EndModalView,
+} from './combat-hud';
 import type { DamageNumbers } from './damage-numbers';
 import type { Layout } from './layout';
 import { drawSplicePicker } from './splice-picker';
@@ -24,7 +30,8 @@ import {
 import type { Vfx, VfxAnchors, VfxPoint } from './vfx';
 import { drawZombie, zombieArmPoints } from './zombie-frames';
 
-export type { BattleRenderView, Rect };
+export { resetBattleVisualPulse } from './battle-view';
+export type { BattleRenderView, EndModalView, Rect };
 
 export interface Stage1RenderState {
   turntableView: TurntableViewState;
@@ -34,6 +41,7 @@ export interface Stage1RenderState {
   battle?: BattleRenderView;
   draftChoices?: readonly SpliceId[];
   vfx?: Vfx;
+  endModal?: EndModalView;
 }
 
 export function vfxAnchors(
@@ -220,6 +228,13 @@ export function draw(
 
   if (battle) {
     drawTopBattleHud(ctx, hudWave, hudHp, battle);
+    drawSpliceBadges(
+      ctx,
+      computeSpliceBadgeRects(hudWave, battle.equipped),
+      battle.equipped,
+      battle.dodgeCritReady,
+      now,
+    );
   } else {
     const sectorId = sectorIdOfFrame(state.frameIndex);
     const sectorSpec = getSectorSpec(sectorId);
@@ -287,21 +302,7 @@ export function draw(
     ctx.fillText(hint, 12, layout.bfH - 10, layout.W - 24);
   }
 
-  if (battle && (battle.outcome === 'victory' || battle.outcome === 'defeat')) {
-    ctx.save();
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
-    const bannerH = 56;
-    const bannerY = Math.round(layout.H / 2 - bannerH / 2);
-    ctx.fillRect(0, bannerY, layout.W, bannerH);
-    ctx.fillStyle = battle.outcome === 'victory' ? '#4ade80' : '#f87171';
-    ctx.font = 'bold 28px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(
-      battle.outcome === 'victory' ? '胜利' : '战败',
-      layout.W / 2,
-      layout.H / 2,
-    );
-    ctx.restore();
+  if (renderState.endModal) {
+    drawEndModal(ctx, layout, renderState.endModal);
   }
 }

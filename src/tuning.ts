@@ -310,3 +310,38 @@ export const VFX = {
     colors: ['#050505', '#101010', '#1c1c1c', '#3b0f0f'],
   },
 } as const;
+
+export const STREAK_GAP_MS = 1000;
+
+export const HUD_BADGE = {
+  rowGapPx: 6,
+  heightPx: 22,
+  gapPx: 6,
+  padXPx: 9,
+  minWidthPx: 48,
+  fontPx: 12,
+  glowBlurPx: 10,
+  glowPulseMs: 140,
+  readyBorderColor: '#fde047',
+} as const;
+
+export const END_MODAL = {
+  maxWidthPx: 400,
+  sideMarginPx: 16,
+  padPx: 18,
+  titleBlockPx: 46,
+  titleFontPx: 30,
+  rowPx: 26,
+  rowFontPx: 15,
+  blockGapPx: 12,
+  creditLines: 2,
+  creditLineHeightPx: 16,
+  creditFontPx: 11,
+  buttonWidthPx: 160,
+  buttonHeightPx: 44,
+  buttonFontPx: 18,
+  backdropAlpha: 0.55,
+  panelColor: 'rgba(18, 18, 22, 0.96)',
+  victoryColor: '#4ade80',
+  defeatColor: '#f87171',
+} as const;

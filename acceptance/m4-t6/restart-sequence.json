@@ -1,0 +1,538 @@
+[
+  {
+    "viewport": "desktop",
+    "sequence": [
+      {
+        "label": "equipped",
+        "runPhase": "playing",
+        "wave": 2,
+        "zombieHp": 100,
+        "enemy": "shield_knight",
+        "enemyPhase": "approaching",
+        "equippedSplices": [
+          "charged_iron_maiden"
+        ],
+        "hudSplices": 1,
+        "stats": {
+          "elapsedActiveMs": 3696,
+          "maxStreak": 33,
+          "parries": 0,
+          "rips": 0,
+          "overloads": 0,
+          "creditShown": false,
+          "restartUnlocked": false
+        },
+        "endModal": false,
+        "restartBtn": null,
+        "motorActive": true,
+        "theta": 4.832816370146524,
+        "vfxTotal": 0,
+        "audioState": "running",
+        "audioMuted": false
+      },
+      {
+        "label": "ended",
+        "runPhase": "defeat",
+        "wave": 2,
+        "zombieHp": 0,
+        "enemy": "shield_knight",
+        "enemyPhase": "windup_melee",
+        "equippedSplices": [
+          "charged_iron_maiden"
+        ],
+        "hudSplices": 1,
+        "stats": {
+          "elapsedActiveMs": 29632,
+          "maxStreak": 33,
+          "parries": 0,
+          "rips": 0,
+          "overloads": 0,
+          "creditShown": true,
+          "restartUnlocked": false
+        },
+        "endModal": true,
+        "restartBtn": {
+          "x": 560,
+          "y": 480,
+          "w": 160,
+          "h": 44
+        },
+        "motorActive": false,
+        "theta": 93.10319235561022,
+        "vfxTotal": 0,
+        "audioState": "running",
+        "audioMuted": false
+      },
+      {
+        "label": "locked presses",
+        "runPhase": "defeat",
+        "wave": 2,
+        "zombieHp": 0,
+        "enemy": "shield_knight",
+        "enemyPhase": "windup_melee",
+        "equippedSplices": [
+          "charged_iron_maiden"
+        ],
+        "hudSplices": 1,
+        "stats": {
+          "elapsedActiveMs": 29632,
+          "maxStreak": 33,
+          "parries": 0,
+          "rips": 0,
+          "overloads": 0,
+          "creditShown": true,
+          "restartUnlocked": false
+        },
+        "endModal": true,
+        "restartBtn": {
+          "x": 560,
+          "y": 480,
+          "w": 160,
+          "h": 44
+        },
+        "motorActive": false,
+        "theta": 93.10319235561022,
+        "vfxTotal": 0,
+        "audioState": "running",
+        "audioMuted": false
+      },
+      {
+        "label": "wheel after unlock",
+        "runPhase": "defeat",
+        "wave": 2,
+        "zombieHp": 0,
+        "enemy": "shield_knight",
+        "enemyPhase": "windup_melee",
+        "equippedSplices": [
+          "charged_iron_maiden"
+        ],
+        "hudSplices": 1,
+        "stats": {
+          "elapsedActiveMs": 29632,
+          "maxStreak": 33,
+          "parries": 0,
+          "rips": 0,
+          "overloads": 0,
+          "creditShown": true,
+          "restartUnlocked": true
+        },
+        "endModal": true,
+        "restartBtn": {
+          "x": 560,
+          "y": 480,
+          "w": 160,
+          "h": 44
+        },
+        "motorActive": false,
+        "theta": 93.10319235561022,
+        "vfxTotal": 0,
+        "audioState": "running",
+        "audioMuted": false
+      },
+      {
+        "label": "restarted by button",
+        "runPhase": "playing",
+        "wave": 1,
+        "zombieHp": 100,
+        "enemy": "penitent",
+        "enemyPhase": "approaching",
+        "equippedSplices": [],
+        "hudSplices": 0,
+        "stats": {
+          "elapsedActiveMs": 31,
+          "maxStreak": 0,
+          "parries": 0,
+          "rips": 0,
+          "overloads": 0,
+          "creditShown": false,
+          "restartUnlocked": false
+        },
+        "endModal": false,
+        "restartBtn": null,
+        "motorActive": true,
+        "theta": 0.10550515328305721,
+        "vfxTotal": 0,
+        "audioState": "running",
+        "audioMuted": false
+      },
+      {
+        "label": "wave 1 again after button",
+        "runPhase": "playing",
+        "wave": 1,
+        "zombieHp": 100,
+        "enemy": "penitent",
+        "enemyPhase": "idle_ready",
+        "equippedSplices": [],
+        "hudSplices": 0,
+        "stats": {
+          "elapsedActiveMs": 1231,
+          "maxStreak": 1,
+          "parries": 0,
+          "rips": 0,
+          "overloads": 0,
+          "creditShown": false,
+          "restartUnlocked": false
+        },
+        "endModal": false,
+        "restartBtn": null,
+        "motorActive": true,
+        "theta": 4.189575602949794,
+        "vfxTotal": 12,
+        "audioState": "running",
+        "audioMuted": false
+      },
+      {
+        "label": "second end (injected defeat)",
+        "runPhase": "defeat",
+        "wave": 1,
+        "zombieHp": 100,
+        "enemy": "penitent",
+        "enemyPhase": "idle_ready",
+        "equippedSplices": [],
+        "hudSplices": 0,
+        "stats": {
+          "elapsedActiveMs": 1231,
+          "maxStreak": 1,
+          "parries": 0,
+          "rips": 0,
+          "overloads": 0,
+          "creditShown": true,
+          "restartUnlocked": false
+        },
+        "endModal": true,
+        "restartBtn": {
+          "x": 560,
+          "y": 480,
+          "w": 160,
+          "h": 44
+        },
+        "motorActive": false,
+        "theta": 4.189575602949794,
+        "vfxTotal": 10,
+        "audioState": "running",
+        "audioMuted": false
+      },
+      {
+        "label": "restarted by lower half",
+        "runPhase": "playing",
+        "wave": 1,
+        "zombieHp": 100,
+        "enemy": "penitent",
+        "enemyPhase": "approaching",
+        "equippedSplices": [],
+        "hudSplices": 0,
+        "stats": {
+          "elapsedActiveMs": 32,
+          "maxStreak": 0,
+          "parries": 0,
+          "rips": 0,
+          "overloads": 0,
+          "creditShown": false,
+          "restartUnlocked": false
+        },
+        "endModal": false,
+        "restartBtn": null,
+        "motorActive": true,
+        "theta": 0.10890854532444616,
+        "vfxTotal": 0,
+        "audioState": "running",
+        "audioMuted": false
+      },
+      {
+        "label": "wave 1 again after lower half",
+        "runPhase": "playing",
+        "wave": 1,
+        "zombieHp": 100,
+        "enemy": "penitent",
+        "enemyPhase": "idle_ready",
+        "equippedSplices": [],
+        "hudSplices": 0,
+        "stats": {
+          "elapsedActiveMs": 1232,
+          "maxStreak": 1,
+          "parries": 0,
+          "rips": 0,
+          "overloads": 0,
+          "creditShown": false,
+          "restartUnlocked": false
+        },
+        "endModal": false,
+        "restartBtn": null,
+        "motorActive": true,
+        "theta": 4.192978994991182,
+        "vfxTotal": 12,
+        "audioState": "running",
+        "audioMuted": false
+      }
+    ],
+    "problems": []
+  },
+  {
+    "viewport": "mobile",
+    "sequence": [
+      {
+        "label": "equipped",
+        "runPhase": "playing",
+        "wave": 2,
+        "zombieHp": 100,
+        "enemy": "shield_knight",
+        "enemyPhase": "idle_ready",
+        "equippedSplices": [
+          "charged_iron_maiden"
+        ],
+        "hudSplices": 1,
+        "stats": {
+          "elapsedActiveMs": 5118,
+          "maxStreak": 33,
+          "parries": 0,
+          "rips": 0,
+          "overloads": 0,
+          "creditShown": false,
+          "restartUnlocked": false
+        },
+        "endModal": false,
+        "restartBtn": null,
+        "motorActive": true,
+        "theta": 4.8294133760500575,
+        "vfxTotal": 0,
+        "audioState": "running",
+        "audioMuted": false
+      },
+      {
+        "label": "ended",
+        "runPhase": "defeat",
+        "wave": 2,
+        "zombieHp": 0,
+        "enemy": "shield_knight",
+        "enemyPhase": "windup_melee",
+        "equippedSplices": [
+          "charged_iron_maiden"
+        ],
+        "hudSplices": 1,
+        "stats": {
+          "elapsedActiveMs": 30878,
+          "maxStreak": 33,
+          "parries": 0,
+          "rips": 0,
+          "overloads": 0,
+          "creditShown": true,
+          "restartUnlocked": false
+        },
+        "endModal": true,
+        "restartBtn": {
+          "x": 115,
+          "y": 542,
+          "w": 160,
+          "h": 44
+        },
+        "motorActive": false,
+        "theta": 92.50079236222925,
+        "vfxTotal": 0,
+        "audioState": "running",
+        "audioMuted": false
+      },
+      {
+        "label": "locked presses",
+        "runPhase": "defeat",
+        "wave": 2,
+        "zombieHp": 0,
+        "enemy": "shield_knight",
+        "enemyPhase": "windup_melee",
+        "equippedSplices": [
+          "charged_iron_maiden"
+        ],
+        "hudSplices": 1,
+        "stats": {
+          "elapsedActiveMs": 30878,
+          "maxStreak": 33,
+          "parries": 0,
+          "rips": 0,
+          "overloads": 0,
+          "creditShown": true,
+          "restartUnlocked": false
+        },
+        "endModal": true,
+        "restartBtn": {
+          "x": 115,
+          "y": 542,
+          "w": 160,
+          "h": 44
+        },
+        "motorActive": false,
+        "theta": 92.50079236222925,
+        "vfxTotal": 0,
+        "audioState": "running",
+        "audioMuted": false
+      },
+      {
+        "label": "wheel after unlock",
+        "runPhase": "defeat",
+        "wave": 2,
+        "zombieHp": 0,
+        "enemy": "shield_knight",
+        "enemyPhase": "windup_melee",
+        "equippedSplices": [
+          "charged_iron_maiden"
+        ],
+        "hudSplices": 1,
+        "stats": {
+          "elapsedActiveMs": 30878,
+          "maxStreak": 33,
+          "parries": 0,
+          "rips": 0,
+          "overloads": 0,
+          "creditShown": true,
+          "restartUnlocked": true
+        },
+        "endModal": true,
+        "restartBtn": {
+          "x": 115,
+          "y": 542,
+          "w": 160,
+          "h": 44
+        },
+        "motorActive": false,
+        "theta": 92.50079236222925,
+        "vfxTotal": 0,
+        "audioState": "running",
+        "audioMuted": false
+      },
+      {
+        "label": "restarted by button",
+        "runPhase": "playing",
+        "wave": 1,
+        "zombieHp": 100,
+        "enemy": "penitent",
+        "enemyPhase": "approaching",
+        "equippedSplices": [],
+        "hudSplices": 0,
+        "stats": {
+          "elapsedActiveMs": 31,
+          "maxStreak": 0,
+          "parries": 0,
+          "rips": 0,
+          "overloads": 0,
+          "creditShown": false,
+          "restartUnlocked": false
+        },
+        "endModal": false,
+        "restartBtn": null,
+        "motorActive": true,
+        "theta": 0.10550515328305721,
+        "vfxTotal": 0,
+        "audioState": "running",
+        "audioMuted": false
+      },
+      {
+        "label": "wave 1 again after button",
+        "runPhase": "playing",
+        "wave": 1,
+        "zombieHp": 100,
+        "enemy": "penitent",
+        "enemyPhase": "idle_ready",
+        "equippedSplices": [],
+        "hudSplices": 0,
+        "stats": {
+          "elapsedActiveMs": 1231,
+          "maxStreak": 1,
+          "parries": 0,
+          "rips": 0,
+          "overloads": 0,
+          "creditShown": false,
+          "restartUnlocked": false
+        },
+        "endModal": false,
+        "restartBtn": null,
+        "motorActive": true,
+        "theta": 4.189575602949794,
+        "vfxTotal": 12,
+        "audioState": "running",
+        "audioMuted": false
+      },
+      {
+        "label": "second end (injected defeat)",
+        "runPhase": "defeat",
+        "wave": 1,
+        "zombieHp": 100,
+        "enemy": "penitent",
+        "enemyPhase": "idle_ready",
+        "equippedSplices": [],
+        "hudSplices": 0,
+        "stats": {
+          "elapsedActiveMs": 1231,
+          "maxStreak": 1,
+          "parries": 0,
+          "rips": 0,
+          "overloads": 0,
+          "creditShown": true,
+          "restartUnlocked": false
+        },
+        "endModal": true,
+        "restartBtn": {
+          "x": 115,
+          "y": 542,
+          "w": 160,
+          "h": 44
+        },
+        "motorActive": false,
+        "theta": 4.189575602949794,
+        "vfxTotal": 10,
+        "audioState": "running",
+        "audioMuted": false
+      },
+      {
+        "label": "restarted by lower half",
+        "runPhase": "playing",
+        "wave": 1,
+        "zombieHp": 100,
+        "enemy": "penitent",
+        "enemyPhase": "approaching",
+        "equippedSplices": [],
+        "hudSplices": 0,
+        "stats": {
+          "elapsedActiveMs": 32,
+          "maxStreak": 0,
+          "parries": 0,
+          "rips": 0,
+          "overloads": 0,
+          "creditShown": false,
+          "restartUnlocked": false
+        },
+        "endModal": false,
+        "restartBtn": null,
+        "motorActive": true,
+        "theta": 0.10890854532444616,
+        "vfxTotal": 0,
+        "audioState": "running",
+        "audioMuted": false
+      },
+      {
+        "label": "wave 1 again after lower half",
+        "runPhase": "playing",
+        "wave": 1,
+        "zombieHp": 100,
+        "enemy": "penitent",
+        "enemyPhase": "idle_ready",
+        "equippedSplices": [],
+        "hudSplices": 0,
+        "stats": {
+          "elapsedActiveMs": 1248,
+          "maxStreak": 1,
+          "parries": 0,
+          "rips": 0,
+          "overloads": 0,
+          "creditShown": false,
+          "restartUnlocked": false
+        },
+        "endModal": false,
+        "restartBtn": null,
+        "motorActive": true,
+        "theta": 4.247433267653405,
+        "vfxTotal": 11,
+        "audioState": "running",
+        "audioMuted": false
+      }
+    ],
+    "problems": []
+  }
+]

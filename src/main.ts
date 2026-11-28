@@ -17,6 +17,7 @@ import {
   resizeBattle,
   tickBattle,
   type BattleFeedback,
+  type BattleState,
   type EnemyState,
 } from './combat/enemy';
 import {
@@ -25,7 +26,7 @@ import {
   type SpliceId,
 } from './combat/roguelike';
 import { applyParryHeat, zombieCombatView } from './combat-wiring';
-import { SHAKE_PX, START_LEAD_MS } from './config';
+import { RESULT_LOCK_MS, SHAKE_PX, START_LEAD_MS } from './config';
 import {
   applyDemoRotation,
   beginGrab,
@@ -45,13 +46,20 @@ import { DebugHud } from './debug/hud';
 import { LatencyMeter } from './debug/latency';
 import { attachTurntableInput } from './input/turntable-input';
 import { sectorIdOfFrame, type SectorId } from './record/sector';
+import {
+  computeEndModalLayout,
+  computeSpliceBadgeRects,
+  isRestartPress,
+} from './render/combat-hud';
 import { DamageNumbers } from './render/damage-numbers';
 import { computeLayout, type Layout } from './render/layout';
 import {
   draw,
   getMuteButtonRect,
   getTopHudRects,
+  resetBattleVisualPulse,
   vfxAnchors,
+  type EndModalView,
   type Rect,
 } from './render/renderer';
 import { computeDraftCardRects, hitTestDraftCard } from './render/splice-picker';
@@ -62,9 +70,14 @@ import {
   vfxCuesForFeedback,
   type VfxCue,
 } from './render/vfx';
+import {
+  advanceActive,
+  createRunStats,
+  recordFeedback,
+} from './run-stats';
 import { SHAKE_MS, STUMP_FLASH_MS, VFX_SEED } from './tuning';
 
-type RunPhase = 'ready' | 'playing' | 'drafting' | 'victory' | 'defeat';
+type RunPhase = 'playing' | 'drafting' | 'victory' | 'defeat';
 type GrabSource = 'none' | 'pointer' | 'wheel';
 
 interface ActionCounts {
@@ -192,14 +205,19 @@ const canvas = canvasEl;
 const ctx = ctxEl;
 
 let layout: Layout = computeLayout(window.innerWidth, window.innerHeight);
-const state = createGameState(layout);
-const battle = createBattle({
-  attackRangePx: layout.attackRangePx,
-  enemySpawnX: layout.enemySpawnX,
-});
+function newBattle(): BattleState {
+  return createBattle({
+    attackRangePx: layout.attackRangePx,
+    enemySpawnX: layout.enemySpawnX,
+  });
+}
+
+let state = createGameState(layout);
+let battle = newBattle();
 const audio = new AudioEngine();
-const damageNumbers = new DamageNumbers();
-const vfx = new Vfx(mulberry32(VFX_SEED));
+let damageNumbers = new DamageNumbers();
+let vfx = new Vfx(mulberry32(VFX_SEED));
+let runStats = createRunStats();
 
 const params = new URLSearchParams(window.location.search);
 const isDebug = params.get('debug') === '1';
@@ -210,7 +228,7 @@ let measuredDownbeatS: number | null = null;
 let runPhase: RunPhase = 'playing';
 let grabSource: GrabSource = 'none';
 let lastFrameMs = 0;
-let elapsedActiveMs = 0;
+let resultSinceMs: number | null = null;
 let stumpFlashUntilMs = 0;
 let shakeUntilMs = 0;
 let modifiers = computeModifiers(battle.equipped);
@@ -281,7 +299,52 @@ void loadSong(isDebug).then((loaded) => {
 });
 
 const latency = isDebug ? new LatencyMeter() : null;
-const hud = isDebug ? new DebugHud() : null;
+const hud = isDebug && params.get('hud') !== '0' ? new DebugHud() : null;
+
+function endOutcome(): 'victory' | 'defeat' | null {
+  return runPhase === 'victory' || runPhase === 'defeat' ? runPhase : null;
+}
+
+function isRestartUnlocked(nowMs: number): boolean {
+  return (
+    endOutcome() !== null &&
+    resultSinceMs !== null &&
+    nowMs - resultSinceMs >= RESULT_LOCK_MS
+  );
+}
+
+function endModalView(nowMs: number): EndModalView | undefined {
+  const outcome = endOutcome();
+  if (outcome === null) return undefined;
+  return {
+    outcome,
+    stats: runStats,
+    wave: battle.wave,
+    zombieHp: battle.zombie.hp,
+    zombieMaxHp: battle.zombie.maxHp,
+    restartUnlocked: isRestartUnlocked(nowMs),
+  };
+}
+
+function restartRun(): void {
+  state = createGameState(layout);
+  battle = newBattle();
+  modifiers = computeModifiers(battle.equipped);
+  runStats = createRunStats();
+  damageNumbers = new DamageNumbers();
+  vfx = new Vfx(mulberry32(VFX_SEED));
+  resetBattleVisualPulse();
+  runPhase = 'playing';
+  resultSinceMs = null;
+  grabSource = 'none';
+  stumpFlashUntilMs = 0;
+  shakeUntilMs = 0;
+  lastDodgeCritReady = false;
+  audio.release();
+  audio.duck(false);
+  audio.start();
+  ensureMusicPlaying();
+}
 
 function enterDrafting(): void {
   runPhase = 'drafting';
@@ -320,6 +383,7 @@ function handleBattleFeedback(
 ): void {
   for (let i = 0; i < feedbacks.length; i++) {
     const fb = feedbacks[i];
+    recordFeedback(runStats, fb);
     fireSfx(sfxCuesForFeedback(fb));
     fireVfx(vfxCuesForFeedback(fb));
     switch (fb.type) {
@@ -427,6 +491,7 @@ function handleBattleFeedback(
       }
       case 'victory': {
         runPhase = 'victory';
+        resultSinceMs = nowMs;
         vfx.setEmitting(false);
         endGrab(state);
         grabSource = 'none';
@@ -436,6 +501,7 @@ function handleBattleFeedback(
       }
       case 'defeat': {
         runPhase = 'defeat';
+        resultSinceMs = nowMs;
         vfx.setEmitting(false);
         endGrab(state);
         grabSource = 'none';
@@ -564,13 +630,13 @@ if (isDebug && latency) {
 
         vfxCounts: vfx.counts(),
         stats: {
-          elapsedActiveMs,
-          maxStreak: state.hitsNormal + state.hitsCrit,
-          parries: actionCounts.parry,
-          rips: actionCounts.rip,
-          overloads: actionCounts.overload,
-          creditShown: false,
-          restartUnlocked: false,
+          elapsedActiveMs: runStats.elapsedActiveMs,
+          maxStreak: runStats.maxStreak,
+          parries: runStats.parries,
+          rips: runStats.rips,
+          overloads: runStats.overloads,
+          creditShown: endOutcome() !== null,
+          restartUnlocked: isRestartUnlocked(nowPerf),
         },
         viewport: {
           w: layout.W,
@@ -587,13 +653,20 @@ if (isDebug && latency) {
           muteBtn: topRects.muteBtn,
           hudWave: topRects.hudWave,
           hudHp: topRects.hudHp,
-          hudSplices: [],
+          hudSplices: computeSpliceBadgeRects(
+            topRects.hudWave,
+            battle.equipped,
+          ),
           draftCards:
             runPhase === 'drafting'
               ? computeDraftCardRects(layout, battle.draftChoices.length)
               : [],
-          endModal: null,
-          restartBtn: null,
+          endModal:
+            endOutcome() !== null ? computeEndModalLayout(layout).modal : null,
+          restartBtn:
+            endOutcome() !== null
+              ? computeEndModalLayout(layout).restartBtn
+              : null,
         },
       };
     },
@@ -677,6 +750,13 @@ attachTurntableInput(canvas, () => layout, {
       audio.start();
       ensureMusicPlaying();
       audio.toggleAudioMute();
+      return;
+    }
+    if (
+      isRestartUnlocked(performance.now()) &&
+      isRestartPress(layout, computeEndModalLayout(layout).restartBtn, x, y)
+    ) {
+      restartRun();
     }
   },
 });
@@ -714,7 +794,7 @@ function frame(now: number): void {
   audio.samplePeak(now);
 
   if (runPhase === 'playing') {
-    elapsedActiveMs += dt * 1000;
+    advanceActive(runStats, dt * 1000);
     const motorEvents = tickMotor(state, dt, now, false, modifiers);
     if (motorEvents.length > 0) {
       handleActions(motorEvents, now);
@@ -770,13 +850,16 @@ function frame(now: number): void {
       enemy: battle.enemy,
       enemyFlashing: now < stumpFlashUntilMs,
       outcome: battle.outcome,
+      equipped: battle.equipped,
+      dodgeCritReady: battle.dodgeCritReady,
     },
+    endModal: endModalView(now),
   };
 
-  if (latency && hud) {
+  if (latency) {
     const t0 = performance.now();
     draw(ctx, layout, state, damageNumbers, audio, now, renderState);
-    if (runPhase !== 'drafting') {
+    if (hud && runPhase === 'playing') {
       hud.draw(ctx, state, audio, latency, now, layout.W, {
         omega: state.omega,
         sector: sectorIdOfFrame(state.frameIndex),
