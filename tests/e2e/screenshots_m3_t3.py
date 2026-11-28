@@ -1,9 +1,3 @@
-"""M3-T3 screenshots: draft overlay and a battle with two equipped splices, desktop and mobile.
-
-Run from the repo root: perl -e 'alarm 300; exec @ARGV' python3 -m tests.e2e.screenshots_m3_t3 [outdir]
-Each step has a 60 s hard limit and the whole run has a 300 s hard limit; a timeout is a failure.
-"""
-
 from __future__ import annotations
 
 import contextlib

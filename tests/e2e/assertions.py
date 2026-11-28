@@ -1,5 +1,3 @@
-"""Opaque-box assertions for layout bounds, audio safety, canvas pixels, and telemetry."""
-
 from __future__ import annotations
 
 import math
@@ -41,7 +39,6 @@ def assert_rect_valid(name: str, r: dict[str, Any], w: float, h: float, min_y: f
 
 
 def assert_layout_clean(session: TestSession, snap: dict[str, Any] | None = None) -> None:
-    """Assert DOM canvas full-viewport fit, zero scrollbars, and zero HUD/modal overlap/clipping."""
     page = session.page
     dom = page.evaluate(
         """() => {
@@ -97,7 +94,6 @@ def assert_layout_clean(session: TestSession, snap: dict[str, Any] | None = None
     for idx, pr in enumerate(hud_splices):
         assert_rect_valid(f"hudSplices[{idx}]", pr, w, h, max_y=bf_h)
 
-    # Check pairwise disjointness among top HUD items and mute button
     hud_items: list[tuple[str, dict[str, Any]]] = []
     if mute_btn is not None:
         hud_items.append(("muteBtn", mute_btn))
@@ -173,7 +169,6 @@ def assert_approx(actual: float, expected: float, tol: float, label: str = "valu
 
 
 def sample_canvas_pixels(page: Page, points: Iterable[tuple[float, float]]) -> list[tuple[int, int, int, int]]:
-    """Sample RGBA pixel values at CSS coordinates (x, y) from <canvas id='game'>."""
     pts = [[float(x), float(y)] for x, y in points]
     raw = page.evaluate(
         """(pts) => {

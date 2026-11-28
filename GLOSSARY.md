@@ -65,6 +65,7 @@ M1 及更早的文档（`PROJECT.md`、`CHECKPOINT.md`、`TEST_INFRA.md` 等）�
 | 空挥 | `whiff` | 近战动作发生时敌人超出射程，无伤害、无受击闪白，飘灰色 MISS。 |
 | 弹刀 | `deflect` | 圣银重盾卫白盾存在时，顺劈与鬼畜电锯只造成 1 点伤害；这 1 点扣 HP，不扣盾。 |
 | 破盾 | `shatter` | 逆向拔刀一击击碎圣银重盾卫的全部白盾。 |
+| 命中 | `hit` | 近战或紫电动作击中敌人并造成伤害的结算结果，带伤害、暴击与是否远程。 |
 | 僵尸受击 | `zombie_hit` | 敌人的蓄力重锤或地面圣火红圈对僵尸造成伤害。 |
 | 吟唱打断 | `heal_interrupted` | 圣银重盾卫的吟唱回血被伤害累计或过载尸电爆发打断。 |
 | 波次清除 | `wave_cleared` | 当前敌人 HP 归零；Wave 1 / Wave 2 之后进入选牌，选完下一波出场。 |
@@ -78,6 +79,9 @@ M1 及更早的文档（`PROJECT.md`、`CHECKPOINT.md`、`TEST_INFRA.md` 等）�
 | 战斗反馈 | `BattleFeedback` | 战斗结算后交给表现层的结果（上表的反馈都属于它）。 |
 | 胜利 | `RunPhase` `victory` | 断头台处刑官 HP 归零，本局结束。 |
 | 战败 | `RunPhase` `defeat` | 僵尸 HP 归零，本局结束。 |
+| 战斗中 | `RunPhase` `playing` | 转盘可操作、敌人正在行动的阶段。 |
+| 待开局 | `RunPhase` `ready` | `RunPhase` 里预留、当前不会进入的阶段；T6 删除该值时一并删本词条。 |
+| 战斗进行中 | `BattleOutcome` `ongoing` | 僵尸与当前敌人 HP 都未归零，战斗继续；另两个值 `victory`、`defeat` 与 `RunPhase` 同名同义。 |
 | 选牌 | `RunPhase` `drafting` | Wave 1 / Wave 2 敌人被击败后、下一名敌人出场前的暂停，玩家从 3 张黑胶采样贴片中选 1 张。 |
 | 交战距离 | — | 敌人停止逼近、转入待命的距离，不超过攻击射程。 |
 | 顶退 | — | 僵尸贴近到最小间距以内时敌人被强制推后；不打断蓄力。 |

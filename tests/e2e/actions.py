@@ -1,5 +1,3 @@
-"""Opaque-box canvas interaction primitives for desktop (mouse/wheel) and mobile (CDP touch)."""
-
 from __future__ import annotations
 
 import math
@@ -13,8 +11,6 @@ RAD_PER_FRAME = TWO_PI / FRAMES_PER_REV
 
 
 class PointerDriver:
-    """Dispatches genuine mouse or CDP touch events against <canvas id='game'>."""
-
     def __init__(self, session: TestSession, mode: str | None = None) -> None:
         self.session = session
         self.mode = mode or ("touch" if session.viewport_name == "mobile" else "mouse")
@@ -82,7 +78,6 @@ def _disc(session: TestSession) -> tuple[float, float, float, float, float]:
 
 
 def start_run(session: TestSession) -> dict[str, Any]:
-    """Click/tap the turntable and release to start active gameplay & audio."""
     cx, cy, r, _, _ = _disc(session)
     drv = PointerDriver(session)
     drv.down(cx, cy + 0.1 * r)
@@ -101,10 +96,8 @@ def drag_dtheta(
     keep_grabbed: bool = False,
     driver: PointerDriver | None = None,
 ) -> PointerDriver:
-    """Rotate disc by `d_theta` radians using horizontal hybrid drag, re-centering near margins."""
     cx, cy, r, w, _ = _disc(session)
     drv = driver or PointerDriver(session)
-    # Hybrid formula at |x - cx| <= 0.35R gives dTheta = dx / (0.45 * R)
     total_dx = d_theta * 0.45 * r
     y = cy + y_offset * r
 
@@ -119,7 +112,6 @@ def drag_dtheta(
 
     while abs(remaining) > 0.25:
         seg = math.copysign(min(abs(remaining), max_span), remaining)
-        # If current x + seg would breach margin, release and re-grab on safe side
         if drv.x + seg < margin or drv.x + seg > w - margin:
             drv.up()
             session.step(step_ms)
@@ -162,7 +154,6 @@ def scrub_to_T(
     max_iters: int = 5,
     driver: PointerDriver | None = None,
 ) -> PointerDriver:
-    """Closed-loop opaque-box scrub to frame coordinate target_T (mod 12)."""
     cx, cy, r, _, _ = _disc(session)
     drv = driver or PointerDriver(session)
     if not drv.is_down:
@@ -197,7 +188,6 @@ def hold_parry_in_blue(
     step_ms: int = 20,
     release: bool = True,
 ) -> dict[str, Any]:
-    """Scrub into blue sector (5~6) and hold pointer stationary."""
     drv = scrub_to_T(session, target_t, direction="shortest", keep_grabbed=True, step_ms=16)
     elapsed = 0
     while elapsed < duration_ms:
@@ -212,7 +202,6 @@ def hold_parry_in_blue(
 
 
 def march_into_range(session: TestSession, margin: float = 8.0, max_turns: int = 8) -> dict[str, Any]:
-    """Advance zombie via green sector (0~4) until inside enemy attackRangePx."""
     for _ in range(max_turns):
         snap = session.snapshot()
         enemy = snap.get("enemy")
@@ -227,7 +216,6 @@ def march_into_range(session: TestSession, margin: float = 8.0, max_turns: int =
 
 
 def retreat_to_left(session: TestSession, target_dist: float | None = None, max_turns: int = 8) -> dict[str, Any]:
-    """Retreat zombie via counter-clockwise green sector (4~0) until target distance or xMin."""
     for _ in range(max_turns):
         snap = session.snapshot()
         enemy = snap.get("enemy")
@@ -242,7 +230,6 @@ def retreat_to_left(session: TestSession, target_dist: float | None = None, max_
 
 
 def perform_cleave(session: TestSession, release: bool = True) -> dict[str, Any]:
-    """Scrub to 6.75 and push clockwise across 7.0 to 7.25."""
     cur_t = session.snapshot()["T"] % 12.0
     direction = "ccw" if 7.0 <= cur_t <= 8.9 else "shortest"
     drv = scrub_to_T(session, 6.75, direction=direction, keep_grabbed=True, step_ms=16)
@@ -258,7 +245,6 @@ def perform_chainsaw(
     high_t: float = 7.15,
     release: bool = True,
 ) -> dict[str, Any]:
-    """Oscillate across 7.0 (or 7.0..7.5) at `step_ms` intervals."""
     drv = scrub_to_T(session, low_t, direction="shortest", keep_grabbed=True, step_ms=16)
     d_frames = high_t - low_t
     d_theta = d_frames * RAD_PER_FRAME
@@ -287,7 +273,6 @@ def perform_reverse_draw(
     pull_t: float = 6.05,
     release: bool = True,
 ) -> dict[str, Any]:
-    """Arm saw at >= 7.8 in red sector, then continuously pull counter-clockwise <= 6.2."""
     cur_t = session.snapshot()["T"] % 12.0
     if cur_t >= 8.9:
         drv = scrub_to_T(session, 6.6, direction="cw", keep_grabbed=True, step_ms=16)
@@ -305,7 +290,6 @@ def build_heat(
     high_t: float = 7.42,
     max_strokes: int = 40,
 ) -> dict[str, Any]:
-    """Oscillate strictly inside red sector without crossing 7.0/7.5/7.8/9.0 until heat >= target_heat."""
     drv = scrub_to_T(session, low_t, direction="shortest", keep_grabbed=True, step_ms=16)
     d_theta = (high_t - low_t) * RAD_PER_FRAME
     for i in range(max_strokes):
@@ -323,7 +307,6 @@ def build_heat_and_discharge(
     session: TestSession,
     target_heat: float = 0.82,
 ) -> dict[str, Any]:
-    """Build heat into sweet spot [0.75, maxHeat) then drag forward across 9.0."""
     build_heat(session, target_heat=target_heat)
     drv = scrub_to_T(session, 8.75, direction="cw", keep_grabbed=True, step_ms=16)
     scrub_to_T(session, 9.25, direction="cw", keep_grabbed=False, step_ms=16, driver=drv)
@@ -375,7 +358,6 @@ def click_restart(session: TestSession) -> dict[str, Any]:
 
 
 def clear_current_wave(session: TestSession, max_cycles: int = 45) -> dict[str, Any]:
-    """Fight the active enemy purely via opaque-box canvas controls until wave ends."""
     for _ in range(max_cycles):
         snap = session.snapshot()
         if snap["runPhase"] != "playing":
@@ -385,7 +367,6 @@ def clear_current_wave(session: TestSession, max_cycles: int = 45) -> dict[str, 
             session.step(32)
             continue
 
-        # Dodge AoE red ring if active and zombie is inside
         aoe = enemy.get("aoeZone")
         if enemy["phase"] == "windup_aoe" and aoe is not None:
             zx = snap["zombie"]["x"]
@@ -394,21 +375,18 @@ def clear_current_wave(session: TestSession, max_cycles: int = 45) -> dict[str, 
                 session.step(200)
                 continue
 
-        # Parry melee windup when near completion or whenever in windup
         if enemy["phase"] == "windup_melee":
             rem = enemy["phaseDurationMs"] - enemy["phaseElapsedMs"]
             if rem <= 500:
                 hold_parry_in_blue(session, duration_ms=max(120, int(rem) + 80), target_t=5.5, release=True)
                 continue
 
-        # If burned out, cool quickly in purple sector
         if snap["burnoutRemainingMs"] > 0:
             drv = scrub_to_T(session, 9.5, direction="shortest", keep_grabbed=True, step_ms=16)
             session.step(min(600, int(snap["burnoutRemainingMs"]) + 40))
             drv.up()
             continue
 
-        # Approach if out of melee range
         dist = enemy["x"] - snap["zombie"]["x"]
         if dist > enemy["attackRangePx"] - 6.0:
             march_into_range(session, margin=10.0, max_turns=3)
@@ -416,18 +394,15 @@ def clear_current_wave(session: TestSession, max_cycles: int = 45) -> dict[str, 
             if snap["runPhase"] != "playing":
                 return snap
 
-        # Break shield via rip
         if enemy["shield"] > 0:
             perform_reverse_draw(session)
             continue
 
-        # Trigger overload if close to sweet spot
         if snap["heat"] >= 0.76 and snap["heat"] < snap["maxHeat"]:
             drv = scrub_to_T(session, 8.75, direction="cw", keep_grabbed=True, step_ms=16)
             scrub_to_T(session, 9.25, direction="cw", keep_grabbed=False, step_ms=16, driver=drv)
             continue
 
-        # Otherwise high-DPS saw / rip
         if snap["heat"] > 0.72:
             build_heat_and_discharge(session, target_heat=0.78)
         else:
@@ -443,13 +418,11 @@ def open_at_wave_with_patches(
     viewport: str = "desktop",
     use_clock: bool = True,
 ) -> TestSession:
-    """Open session and play cleanly to target_wave (2 or 3) equipping exact `splices` via seeded drafts."""
     needed = list(patches)
     for seed in range(1, 32):
         session = harness.open_session(viewport=viewport, use_clock=use_clock, seed=seed)
         try:
             start_run(session)
-            # Clear Wave 1
             snap = clear_current_wave(session)
             if snap["runPhase"] != "drafting":
                 session.close()
@@ -468,7 +441,6 @@ def open_at_wave_with_patches(
             if target_wave <= 2:
                 return session
 
-            # Clear Wave 2
             snap = clear_current_wave(session)
             if snap["runPhase"] != "drafting":
                 session.close()

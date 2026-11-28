@@ -1,5 +1,3 @@
-"""Singleton Vite preview server, Playwright Chromium lifecycle, and session guards."""
-
 from __future__ import annotations
 
 import atexit
@@ -65,7 +63,6 @@ def _find_free_port() -> int:
 
 
 def _seed_init_script(seed: int) -> str:
-    # Deterministic Mulberry32 PRNG injected on the browser window for reproducible draft draws.
     return f"""
 (() => {{
   let a = {int(seed) & 0xffffffff} >>> 0;
@@ -80,8 +77,6 @@ def _seed_init_script(seed: int) -> str:
 
 
 class PreviewServer:
-    """Manages a singleton `vite preview` instance serving `dist/` on localhost."""
-
     def __init__(self) -> None:
         self._proc: subprocess.Popen[bytes] | None = None
         self._port: int | None = None
@@ -172,8 +167,6 @@ class PreviewServer:
 
 @dataclass
 class TestSession:
-    """Isolated Playwright page + context with clock, network, and error collectors."""
-
     page: Page
     context: BrowserContext
     cdp: CDPSession | None
@@ -197,7 +190,6 @@ class TestSession:
         return snap
 
     def step(self, ms: float) -> None:
-        """Advance deterministic clock (in 16ms-friendly slices) or real wall clock."""
         if ms <= 0:
             return
         if self.use_clock:
@@ -246,8 +238,6 @@ class TestSession:
 
 
 class BrowserHarness:
-    """Singleton Playwright Chromium browser + preview server coordinator."""
-
     def __init__(self) -> None:
         self.server = PreviewServer()
         self._pw: Playwright | None = None

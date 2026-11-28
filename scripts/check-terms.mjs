@@ -3,9 +3,19 @@ import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const SCAN_ROOTS = ['src', 'tests', 'verification'];
-export const COMMENT_EXTENSIONS = ['.ts', '.tsx'];
+export const COMMENT_EXTENSIONS = ['.ts', '.tsx', '.mjs', '.py'];
 export const TERM_EXTENSIONS = ['.ts', '.tsx', '.py'];
 const SKIP_DIRS = new Set(['node_modules', 'dist', '.tools', 'out', 'states']);
+
+export const GLOSSARY_TYPES = [
+  { name: 'BattleFeedback', field: 'type' },
+  { name: 'EnemyPhase' },
+  { name: 'RunPhase' },
+  { name: 'BattleOutcome' },
+  { name: 'ActionEventType' },
+  { name: 'SpliceId' },
+  { name: 'SectorId' },
+];
 
 export const COMMENT_WHITELIST = [];
 
@@ -145,6 +155,145 @@ export function findComments(text) {
   return found;
 }
 
+const PY_STRING_PREFIX = /^(?:[rR][bB]?|[bB][rR]?|[uU]|[fF][rR]?|[rR][fF])$/;
+
+function isPyIdentStart(c) {
+  return /[A-Za-z_]/.test(c) || c > '\x7f';
+}
+
+function isPyIdentChar(c) {
+  return /[A-Za-z0-9_]/.test(c) || c > '\x7f';
+}
+
+export function findPythonComments(text) {
+  const found = [];
+  const n = text.length;
+  let i = 0;
+  let depth = 0;
+  let expectDoc = true;
+  let tokens = [];
+
+  function note(kind, value, start, end) {
+    tokens.push({ kind, value, start, end, depth });
+  }
+
+  function pushDocstring(from, to) {
+    found.push({
+      index: from.start,
+      kind: 'docstring',
+      text: text.slice(from.start, to.end),
+    });
+  }
+
+  function endLine() {
+    if (tokens.length === 0) return;
+    const allStrings = (list) => list.every((t) => t.kind === 'string');
+    const first = tokens[0];
+    const isHeader = first.kind === 'token' && ['def', 'class', 'async'].includes(first.value);
+    const wasExpecting = expectDoc;
+    expectDoc = false;
+    if (wasExpecting && allStrings(tokens)) {
+      pushDocstring(first, tokens[tokens.length - 1]);
+    } else if (isHeader) {
+      const colon = tokens.findIndex((t) => t.kind === 'token' && t.value === ':' && t.depth === 0);
+      const rest = colon === -1 ? [] : tokens.slice(colon + 1);
+      if (colon !== -1 && rest.length === 0) expectDoc = true;
+      else if (colon !== -1 && allStrings(rest)) pushDocstring(rest[0], rest[rest.length - 1]);
+    }
+    tokens = [];
+  }
+
+  function readFieldExpression() {
+    let braces = 1;
+    while (i < n && braces > 0) {
+      const c = text[i];
+      if (c === '"' || c === "'") {
+        readString(i, false);
+      } else if (isPyIdentStart(c)) {
+        const start = i;
+        while (i < n && isPyIdentChar(text[i])) i += 1;
+        const word = text.slice(start, i);
+        if ((text[i] === '"' || text[i] === "'") && PY_STRING_PREFIX.test(word)) {
+          readString(i, /[fF]/.test(word));
+        }
+      } else if (c === '{') {
+        braces += 1;
+        i += 1;
+      } else if (c === '}') {
+        braces -= 1;
+        i += 1;
+      } else {
+        i += 1;
+      }
+    }
+  }
+
+  function readString(quoteIndex, isFormat) {
+    const quote = text[quoteIndex];
+    const triple = text.startsWith(quote.repeat(3), quoteIndex);
+    i = quoteIndex + (triple ? 3 : 1);
+    while (i < n) {
+      const c = text[i];
+      if (c === '\\') {
+        i += 2;
+      } else if (triple ? text.startsWith(quote.repeat(3), i) : c === quote) {
+        i += triple ? 3 : 1;
+        return;
+      } else if (!triple && c === '\n') {
+        return;
+      } else if (isFormat && c === '{') {
+        if (text[i + 1] === '{') {
+          i += 2;
+        } else {
+          i += 1;
+          readFieldExpression();
+        }
+      } else {
+        i += 1;
+      }
+    }
+  }
+
+  while (i < n) {
+    const c = text[i];
+    if (c === '\n') {
+      if (depth === 0) endLine();
+      i += 1;
+    } else if (c === ' ' || c === '\t' || c === '\r' || c === '\f') {
+      i += 1;
+    } else if (c === '\\' && (text[i + 1] === '\n' || text[i + 1] === '\r')) {
+      i += text[i + 1] === '\r' && text[i + 2] === '\n' ? 3 : 2;
+    } else if (c === '#') {
+      let end = text.indexOf('\n', i);
+      if (end === -1) end = n;
+      const isShebang = i === 0 && text[1] === '!';
+      if (!isShebang) found.push({ index: i, kind: 'line', text: text.slice(i, end).replace(/\r$/, '') });
+      i = end;
+    } else if (c === '"' || c === "'") {
+      const start = i;
+      readString(i, false);
+      note('string', 'string', start, i);
+    } else if (isPyIdentStart(c)) {
+      const start = i;
+      while (i < n && isPyIdentChar(text[i])) i += 1;
+      const word = text.slice(start, i);
+      if ((text[i] === '"' || text[i] === "'") && PY_STRING_PREFIX.test(word)) {
+        readString(i, /[fF]/.test(word));
+        note('string', 'string', start, i);
+      } else {
+        note('token', word, start, i);
+      }
+    } else {
+      if (c === '(' || c === '[' || c === '{') depth += 1;
+      else if (c === ')' || c === ']' || c === '}') depth = Math.max(0, depth - 1);
+      note('token', c, i, i + 1);
+      i += 1;
+    }
+  }
+  endLine();
+  return found;
+}
+
 function isDirective(comment) {
   if (comment.kind === 'line') {
     const body = comment.text.slice(2);
@@ -218,6 +367,92 @@ export function parseObsoleteTerms(glossaryText) {
   return terms;
 }
 
+export function glossaryTicks(glossaryText) {
+  const ticks = new Set();
+  for (const m of glossaryText.matchAll(/`([^`\n]+)`/g)) {
+    ticks.add(m[1]);
+    const quoted = m[1].match(/^(['"])(.+)\1$/);
+    if (quoted) ticks.add(quoted[2]);
+  }
+  return ticks;
+}
+
+function declarationEnd(text, from) {
+  let depth = 0;
+  let i = from;
+  while (i < text.length) {
+    const c = text[i];
+    if (c === "'" || c === '"' || c === '`') {
+      i += 1;
+      while (i < text.length && text[i] !== c) i += text[i] === '\\' ? 2 : 1;
+    } else if (c === '{' || c === '(' || c === '[') {
+      depth += 1;
+    } else if (c === '}' || c === ')' || c === ']') {
+      depth -= 1;
+    } else if (c === ';' && depth <= 0) {
+      return i;
+    }
+    i += 1;
+  }
+  return text.length;
+}
+
+export function findTypeLiterals(text, spec) {
+  const declaration = new RegExp(`(?<![A-Za-z0-9_$])type\\s+${spec.name}\\s*=`, 'g');
+  const literal = spec.field
+    ? new RegExp(`(?<![A-Za-z0-9_$])${spec.field}\\s*:\\s*(['"])([^'"\\n]+)\\1`, 'g')
+    : /(['"])([^'"\n]+)\1/g;
+  const out = [];
+  let declared = false;
+  let m;
+  while ((m = declaration.exec(text)) !== null) {
+    declared = true;
+    const start = m.index + m[0].length;
+    const body = text.slice(start, declarationEnd(text, start));
+    for (const found of body.matchAll(literal)) {
+      out.push({ literal: found[2], index: start + found.index });
+    }
+  }
+  return declared ? out : null;
+}
+
+export function checkGlossaryCoverage(sources, glossaryText, specs = GLOSSARY_TYPES) {
+  const ticks = glossaryTicks(glossaryText);
+  const violations = [];
+  for (const spec of specs) {
+    const label = spec.field ? `${spec.name}.${spec.field}` : spec.name;
+    const reported = new Set();
+    let declared = false;
+    for (const source of sources) {
+      const literals = findTypeLiterals(source.text, spec);
+      if (literals === null) continue;
+      declared = true;
+      for (const item of literals) {
+        if (ticks.has(item.literal) || reported.has(item.literal)) continue;
+        reported.add(item.literal);
+        const { line, col } = locate(source.text, item.index);
+        violations.push({
+          file: source.file,
+          line,
+          col,
+          kind: 'glossary',
+          detail: `${label} 字面量 ${item.literal} 没有以反引号收进 GLOSSARY.md`,
+        });
+      }
+    }
+    if (!declared) {
+      violations.push({
+        file: 'src',
+        line: 1,
+        col: 1,
+        kind: 'glossary',
+        detail: `找不到类型 ${spec.name} 的声明`,
+      });
+    }
+  }
+  return violations;
+}
+
 function escapeRegExp(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -246,8 +481,9 @@ export function checkText(file, text, obsolete, options = {}) {
   const ext = dot === -1 ? '' : file.slice(dot);
 
   if (COMMENT_EXTENSIONS.includes(ext) && !whitelisted(commentWhitelist, file, undefined, '')) {
-    for (const comment of findComments(text)) {
-      if (isDirective(comment)) continue;
+    const comments = ext === '.py' ? findPythonComments(text) : findComments(text);
+    for (const comment of comments) {
+      if (ext !== '.py' && isDirective(comment)) continue;
       const { line, col } = locate(text, comment.index);
       violations.push({
         file,
@@ -303,17 +539,24 @@ export function checkRepo(root, options = {}) {
   }
   files.sort();
   const violations = [];
+  const sources = [];
   for (const full of files) {
     const rel = relative(root, full).split(sep).join('/');
     const ext = rel.slice(rel.lastIndexOf('.'));
     if (!COMMENT_EXTENSIONS.includes(ext) && !TERM_EXTENSIONS.includes(ext)) continue;
-    violations.push(...checkText(rel, readFileSync(full, 'utf8'), obsolete, options));
+    const text = readFileSync(full, 'utf8');
+    violations.push(...checkText(rel, text, obsolete, options));
+    if (rel.startsWith('src/') && /\.tsx?$/.test(rel) && !/\.test\.tsx?$/.test(rel)) {
+      sources.push({ file: rel, text });
+    }
   }
+  violations.push(...checkGlossaryCoverage(sources, glossary));
   return violations;
 }
 
 export function formatViolation(v) {
-  const label = v.kind === 'comment' ? '零注释' : '作废写法';
+  const labels = { comment: '零注释', glossary: '术语表漏收' };
+  const label = labels[v.kind] ?? '作废写法';
   return `${v.file}:${v.line}:${v.col} ${label}  ${v.detail}`;
 }
 

@@ -33,7 +33,7 @@ This E2E test suite is **strictly opaque-box and requirement-driven**, derived d
 4. **Same-Origin Audio Asset**: `/audio/in-a-heartbeat.mp3` responds with HTTP `200` / `206` and non-zero content length.
 5. **Layout Bounds & Zero Occlusion (`assert_layout_clean`)**:
    - `canvas#game` matches `[0, 0, W, H]` with zero document scrollbars (`scrollWidth <= innerWidth`, `scrollHeight <= innerHeight`).
-   - All visible `uiRects` (`muteBtn`, `hudWave`, `hudHp`, `hudPatches[]`, `draftCards[]`, `endModal`, `restartBtn`) fit inside viewport, do not overlap each other, keep HUD inside `y + h <= bfH`, keep draft cards pairwise disjoint (`w >= 90, h >= 120`), and keep `restartBtn` inside `endModal`.
+   - All visible `uiRects` (`muteBtn`, `hudWave`, `hudHp`, `hudSplices[]`, `draftCards[]`, `endModal`, `restartBtn`) fit inside viewport, do not overlap each other, keep HUD inside `y + h <= bfH`, keep draft cards pairwise disjoint (`w >= 90, h >= 120`), and keep `restartBtn` inside `endModal`.
 6. **Audio Safety**: Whenever non-silent audio is sampled, `peakDbfs < 0.0` (`R-S4.1`).
 
 ---

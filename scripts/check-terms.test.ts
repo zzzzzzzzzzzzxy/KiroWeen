@@ -3,10 +3,14 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  checkGlossaryCoverage,
   checkRepo,
   checkText,
   findComments,
+  findPythonComments,
+  findTypeLiterals,
   formatViolation,
+  glossaryTicks,
   parseObsoleteTerms,
 } from './check-terms.mjs';
 
@@ -57,10 +61,6 @@ describe('check-terms: comments', () => {
     expect(kinds(text)).toEqual(['comment@2']);
   });
 
-  it('does not scan comments in python files', () => {
-    expect(kinds('# note\nx = 1  # y\n', 'tests/e2e/a.py')).toEqual([]);
-  });
-
   it('honours the comment whitelist by file', () => {
     const violations = checkText('verification/x.ts', '// c\n', obsolete, {
       commentWhitelist: [{ file: 'verification/x.ts' }],
@@ -72,6 +72,177 @@ describe('check-terms: comments', () => {
   it('finds comment positions in findComments', () => {
     const found = findComments('a // b\n/* c */');
     expect(found.map((c) => c.kind)).toEqual(['line', 'block']);
+  });
+});
+
+describe('check-terms: python comments', () => {
+  const py = (text: string) => kinds(text, 'tests/e2e/a.py');
+
+  it('flags full-line and trailing # comments', () => {
+    expect(py('# note\nx = 1  # y\n')).toEqual(['comment@1', 'comment@2']);
+  });
+
+  it('ignores # inside strings, f-strings and triple-quoted strings', () => {
+    const text = [
+      "a = 'x # y'",
+      'b = "x # y"',
+      "c = r'\\\\' # real",
+      'd = f"{a} # {b!r:>{3}} #"',
+      "e = '''multi # line",
+      "# still string'''",
+      'f = b"#"',
+    ].join('\n');
+    expect(py(text)).toEqual(['comment@3']);
+  });
+
+  it('skips a first-line shebang only', () => {
+    expect(py('#!/usr/bin/env python3\nx = 1\n')).toEqual([]);
+    expect(py('x = 1\n#!/usr/bin/env python3\n')).toEqual(['comment@2']);
+  });
+
+  it('flags module, class and function docstrings', () => {
+    const text = [
+      '"""module doc',
+      'more"""',
+      'import os',
+      'class A:',
+      "    'class doc'",
+      '    def f(self,',
+      '          a):',
+      '        """function doc"""',
+      '        return a',
+      '    async def g(self):',
+      "        '''x''' '''y'''",
+      '    def h(self): """one line"""',
+    ].join('\n');
+    expect(py(text)).toEqual([
+      'comment@1',
+      'comment@5',
+      'comment@8',
+      'comment@11',
+      'comment@12',
+    ]);
+  });
+
+  it('does not flag strings that are not docstrings', () => {
+    const text = [
+      'import os',
+      '"""not module doc"""',
+      'def f():',
+      '    x = 1',
+      '    """not doc"""',
+      '    return f"""{x}"""',
+      'g = lambda: """s"""',
+      'if x:',
+      '    """not doc either"""',
+    ].join('\n');
+    expect(py(text)).toEqual([]);
+  });
+
+  it('does not treat a python comment as a ts directive', () => {
+    expect(py('# @ts-ignore\n')).toEqual(['comment@1']);
+  });
+
+  it('returns line and docstring kinds from findPythonComments', () => {
+    const found = findPythonComments('"""d"""\nx = 1  # a\n');
+    expect(found.map((c) => c.kind)).toEqual(['docstring', 'line']);
+  });
+
+  it('finds no comment in the e2e python files of the repository', () => {
+    expect(checkRepo(root).filter((v) => v.file.endsWith('.py'))).toEqual([]);
+  });
+});
+
+describe('check-terms: mjs comments', () => {
+  const mjs = (text: string) => kinds(text, 'verification/x.mjs');
+
+  it('flags line and block comments in mjs files', () => {
+    expect(mjs('const a = 1; // why\n/* b */\nconst c = "//";\n')).toEqual([
+      'comment@1',
+      'comment@2',
+    ]);
+  });
+
+  it('finds no comment in the mjs files of the repository', () => {
+    expect(checkRepo(root).filter((v) => v.file.endsWith('.mjs'))).toEqual([]);
+  });
+});
+
+describe('check-terms: GLOSSARY coverage of type literals', () => {
+  const sourceText = [
+    "export type RunPhase = 'playing' | 'drafting';",
+    'export type BattleFeedback =',
+    "  | { type: 'hit'; actionType: 'slash' | 'saw'; damage: number }",
+    "  | { type: 'dodge' };",
+    "type EnemyPhase = 'approaching' | 'idle_ready';",
+    "export type BattleOutcome = 'ongoing' | 'victory';",
+    "export type ActionEventType = 'slash' | 'saw';",
+    "export type SpliceId = 'double_edge_saw';",
+    "export type SectorId = 'move' | 'discharge';",
+  ].join('\n');
+  const sources = [{ file: 'src/x.ts', text: sourceText }];
+  const fullGlossary = [
+    '`playing` `drafting` `hit` `dodge` `approaching` `idle_ready`',
+    "`ongoing` `victory` `'slash'` `'saw'` `double_edge_saw` `move` `discharge`",
+  ].join('\n');
+
+  it('reads literals from the declaration, not from a fixed list', () => {
+    const runPhase = findTypeLiterals(sourceText, { name: 'RunPhase' });
+    expect(runPhase?.map((l) => l.literal)).toEqual(['playing', 'drafting']);
+    const feedback = findTypeLiterals(sourceText, { name: 'BattleFeedback', field: 'type' });
+    expect(feedback?.map((l) => l.literal)).toEqual(['hit', 'dodge']);
+    expect(findTypeLiterals(sourceText, { name: 'NoSuchType' })).toBeNull();
+  });
+
+  it('accepts backticked literals with or without quotes', () => {
+    const ticks = glossaryTicks('`a` `\'b\'` `"c"` plain');
+    expect([...ticks].sort()).toEqual(['"c"', "'b'", 'a', 'b', 'c']);
+    expect(checkGlossaryCoverage(sources, fullGlossary)).toEqual([]);
+  });
+
+  it('reports a RunPhase literal missing from the glossary', () => {
+    const glossary = fullGlossary.replace('`drafting`', 'drafting');
+    const violations = checkGlossaryCoverage(sources, glossary);
+    expect(violations.map((v) => `${v.kind}@${v.file}:${v.line}`)).toEqual(['glossary@src/x.ts:1']);
+    expect(violations[0].detail).toContain('drafting');
+  });
+
+  it('reports a feedback type, a phase and a sector id that are missing', () => {
+    const glossary = fullGlossary
+      .replace('`hit`', '')
+      .replace('`approaching`', '')
+      .replace('`move`', '');
+    const details = checkGlossaryCoverage(sources, glossary).map((v) => v.detail);
+    expect(details).toEqual([
+      expect.stringContaining('BattleFeedback.type 字面量 hit'),
+      expect.stringContaining('EnemyPhase 字面量 approaching'),
+      expect.stringContaining('SectorId 字面量 move'),
+    ]);
+  });
+
+  it('requires a backtick span, not a bare word', () => {
+    const glossary = fullGlossary.replace('`ongoing`', 'ongoing');
+    const details = checkGlossaryCoverage(sources, glossary).map((v) => v.detail);
+    expect(details).toEqual([expect.stringContaining('BattleOutcome 字面量 ongoing')]);
+  });
+
+  it('reports a type that cannot be found in the source', () => {
+    const violations = checkGlossaryCoverage(
+      [{ file: 'src/y.ts', text: 'export const a = 1;\n' }],
+      fullGlossary,
+    );
+    expect(violations).toHaveLength(7);
+    expect(violations[0].detail).toContain('找不到类型');
+  });
+
+  it('formats a glossary violation as file:line:col', () => {
+    const [v] = checkGlossaryCoverage(sources, fullGlossary.replace('`playing`', ''));
+    expect(formatViolation(v)).toMatch(/^src\/x\.ts:1:\d+ 术语表漏收 {2}RunPhase 字面量 playing/);
+  });
+
+  it('finds every type literal of the real source in GLOSSARY.md', () => {
+    const real = checkRepo(root).filter((v) => v.kind === 'glossary');
+    expect(real.map(formatViolation)).toEqual([]);
   });
 });
 
