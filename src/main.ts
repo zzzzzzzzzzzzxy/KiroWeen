@@ -15,6 +15,7 @@ import {
   SPLICE_DEFS,
   type SpliceId,
 } from './combat/roguelike';
+import { applyParryHeat, zombieCombatView } from './combat-wiring';
 import { SHAKE_PX, START_LEAD_MS } from './config';
 import {
   applyDemoRotation,
@@ -23,9 +24,7 @@ import {
   createGameState,
   endGrab,
   hitsPerSecond,
-  reduceHeat,
   setBounds,
-  setHeat,
   tickMotor,
   type ActionEvent,
 } from './core/game-state';
@@ -346,11 +345,7 @@ function handleBattleFeedback(
       }
       case 'perfect_parry': {
         actionCounts.parry += 1;
-        if (fb.setHeat !== undefined) {
-          setHeat(state, fb.setHeat);
-        } else {
-          reduceHeat(state, -fb.heatDelta);
-        }
+        applyParryHeat(state, fb);
         damageNumbers.spawnText('PARRY!', '#79c0ff', true, nowMs);
         pushRecentText('PARRY');
         shakeUntilMs = Math.max(shakeUntilMs, nowMs + 60);
@@ -433,13 +428,12 @@ function handleActions(events: ActionEvent[], nowMs: number): void {
       }
     }
   }
-  const zombieView = {
-    x: state.x,
-    isParrying: state.isParrying,
-    heat: state.heatState.heat,
-    burnoutActive: state.burnoutActive,
-  };
-  const feedbacks = applyPlayerActions(battle, events, zombieView, nowMs);
+  const feedbacks = applyPlayerActions(
+    battle,
+    events,
+    zombieCombatView(state),
+    nowMs,
+  );
   trackEvadeBuff();
   if (feedbacks.length > 0) {
     handleBattleFeedback(feedbacks, nowMs);
@@ -669,16 +663,10 @@ function frame(now: number): void {
       handleActions(motorEvents, now);
     }
     if (runPhase === 'playing') {
-      const tickZombieView = {
-        x: state.x,
-        isParrying: state.isParrying,
-        heat: state.heatState.heat,
-        burnoutActive: state.burnoutActive,
-      };
       const battleFeedbacks = tickBattle(
         battle,
         dt * 1000,
-        tickZombieView,
+        zombieCombatView(state),
         now,
       );
       trackEvadeBuff();
