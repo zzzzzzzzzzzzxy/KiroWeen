@@ -20,3 +20,4 @@
 | 2026-11-27 | M3 retro | 桥关键词关卡把“M3 已合并到 main”误判为合并请求退回。留档不改：关卡偏保守是对的 | suzy | 机械 | 1 |
 | 2026-11-29 | M4-T4 | 涉及文件漏列：总览未列 `audio-engine.test.ts`、`audio-fake.ts`、`tests/e2e/sfx_m4_t4.py`、`acceptance/m4-t4/` 与 `.gitignore`，均为单测、压测与截图的直接后续 | suzy 核对 | 判断 | 4 |
 | 2026-11-29 | M4-T5 | 涉及文件漏列：总览未列 `tests/e2e/vfx_m4_t5.py`、`acceptance/m4-t5/`，均为压测与截图的直接后续 | suzy 核对 | 判断 | 5 |
+| 2026-11-29 | M4-T6 | 涉及文件漏列：总览未列 `tests/e2e/restart_m4_t6.py`、`acceptance/m4-t6/`，均为重开取证与截图的直接后续 | suzy 核对 | 判断 | 6 |
