@@ -1,12 +1,12 @@
 # KiroWeen / Necro-Jockey 仓库导航
 
-当前阶段：Day 3 完整可玩 Demo，M3（Stage 3：波间黑胶采样贴片 3 选 1）。M2 已合并 main；Day 1 / Day 2 的 spec 与 steering 已归档，只作历史参考。
+当前阶段：Day 3 完整可玩 Demo，M4（Stage 4：视听包装与完整闭环）。M3 已合并 main；Day 1 / Day 2 的 spec 与 steering 已归档，只作历史参考。
 
 ## 开工前读
 
 1. `docs/necro-jockey-demo/requirements.md` 与 `design.md`：冻结计划 v1，数值不重议；`design.md` 是术语权威。
 2. `GLOSSARY.md`：术语与状态名唯一定义，代码、测试、文档、提交信息只用表中写法，作废词不再出现。
-3. `docs/necro-jockey-demo/m3-plan.md`（M3 范围、grill 定案 G-18 起、测试切面）与 `m3-tickets.md`（T0–T4 ticket）；G-1～G-17 在 `m2-plan.md`，继续有效。
+3. `docs/necro-jockey-demo/m4-plan.md`（M4 范围、grill 定案 G-29 起、测试切面）与 `m4-tickets.md`（T1–T6 ticket）；G-1～G-17 在 `m2-plan.md`、G-18～G-28 在 `m3-plan.md`，继续有效。
 4. `open-questions.md`、`CORRECTIONS.md`。
 
 ## 规矩
@@ -21,6 +21,6 @@
 
 - 分支：`exec/necro-jockey-day3`。
 - 提交签名（仓库已配专用 SSH 密钥），邮箱用仓库已设的 noreply，不改 git 配置。
-- 提交信息以 ticket 编号开头，例如 `M2-T1: ...`。
+- 提交信息以 ticket 前缀开头：执行票 `M4-T1: ...`；非执行票 `M4-grill:`、`M4-fix:`、`M4-retro:`、`M4-review:`（里程碑号随当前阶段）。
 - 每个 ticket 在自己的 worktree 从 `exec/necro-jockey-day3` 切本地分支做；过完门后 `git fetch` + `git rebase origin/exec/necro-jockey-day3`，再推到 `exec/necro-jockey-day3`，每个 ticket 推一次，不用事先批准。只 rebase 自己未推的提交；push 被拒就再 fetch + rebase 一次，rebase 有冲突才停下问用户。
 - force push 和 merge 到 `main` 之前先告诉用户，得到同意再做。
