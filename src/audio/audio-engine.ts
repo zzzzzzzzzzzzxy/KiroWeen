@@ -6,8 +6,17 @@ import {
   SCRATCH_SECONDS,
   SCRATCH_SLICE_START_S,
 } from '../config';
+import { SFX_BUS_GAIN } from '../tuning';
+import { genSfxNoise, scheduleSfx, type SfxCue } from './combat-sfx';
 import { genChop, genScratch, reversed } from './sample-gen';
 import { loopCrossfade, normalizePeak, sliceMono } from './song';
+
+const LIMITER_THRESHOLD_DB = -1;
+const LIMITER_KNEE_DB = 0;
+const LIMITER_RATIO = 20;
+const LIMITER_ATTACK_S = 0.001;
+const LIMITER_RELEASE_S = 0.05;
+const MUTE_RAMP_S = 0.01;
 
 function createMonoBuffer(ctx: AudioContext, data: Float32Array): AudioBuffer {
   const buf = ctx.createBuffer(1, data.length, ctx.sampleRate);
@@ -45,13 +54,17 @@ export class AudioEngine {
   private chopBuffer: AudioBuffer | null = null;
   private chopReversed: AudioBuffer | null = null;
   private master: DynamicsCompressorNode | null = null;
+  private limiter: DynamicsCompressorNode | null = null;
+  private muteGain: GainNode | null = null;
+  private sfxBus: GainNode | null = null;
+  private sfxNoise: AudioBuffer | null = null;
   private analyser: AnalyserNode | null = null;
   private analyserBuf: Float32Array<ArrayBuffer> | null = null;
   private musicGain: GainNode | null = null;
   private excerptSrc: AudioBufferSourceNode | null = null;
   private songBuffer: AudioBuffer | null = null;
 
-  private _musicMuted = false;
+  private _audioMuted = false;
   private _ducked = false;
   private _driftFrames: number | null = null;
   private _workletSyncCount = 0;
@@ -77,13 +90,34 @@ export class AudioEngine {
     master.attack.value = 0.003;
     master.release.value = 0.1;
 
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = LIMITER_THRESHOLD_DB;
+    limiter.knee.value = LIMITER_KNEE_DB;
+    limiter.ratio.value = LIMITER_RATIO;
+    limiter.attack.value = LIMITER_ATTACK_S;
+    limiter.release.value = LIMITER_RELEASE_S;
+
+    const muteGain = ctx.createGain();
+    muteGain.gain.value = this._audioMuted ? 0 : 1;
+
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 2048;
-    master.connect(analyser);
+    master.connect(limiter);
+    limiter.connect(muteGain);
+    muteGain.connect(analyser);
     analyser.connect(ctx.destination);
     this.master = master;
+    this.limiter = limiter;
+    this.muteGain = muteGain;
     this.analyser = analyser;
     this.analyserBuf = new Float32Array(analyser.fftSize);
+
+    const sfxBus = ctx.createGain();
+    sfxBus.gain.value = SFX_BUS_GAIN;
+    sfxBus.connect(master);
+    this.sfxBus = sfxBus;
+    const noiseData = genSfxNoise(ctx.sampleRate);
+    this.sfxNoise = createMonoBuffer(ctx, noiseData);
 
     const chopData = genChop(ctx.sampleRate);
     this.chopBuffer = createMonoBuffer(ctx, chopData);
@@ -120,7 +154,6 @@ export class AudioEngine {
   }
 
   private targetMusicGain(): number {
-    if (this._musicMuted) return 0;
     return this._ducked ? MUSIC_GAIN * DUCK_RATIO : MUSIC_GAIN;
   }
 
@@ -172,7 +205,7 @@ export class AudioEngine {
 
   duck(on: boolean): void {
     this._ducked = on;
-    if (!this._ctx || !this.musicGain || this._musicMuted) return;
+    if (!this._ctx || !this.musicGain) return;
     this.musicGain.gain.setTargetAtTime(
       this.targetMusicGain(),
       this._ctx.currentTime,
@@ -222,7 +255,7 @@ export class AudioEngine {
   }
 
   playHit(crit: boolean): void {
-    if (!this._ctx || !this.master) return;
+    if (!this._ctx || !this.sfxBus) return;
     const buf = crit ? this.chopReversed : this.chopBuffer;
     if (!buf) return;
 
@@ -231,21 +264,31 @@ export class AudioEngine {
     const gain = this._ctx.createGain();
     gain.gain.value = crit ? 1.0 : 0.7;
     src.connect(gain);
-    gain.connect(this.master);
+    gain.connect(this.sfxBus);
     src.start(this._ctx.currentTime);
   }
 
-  toggleMusicMute(): boolean {
-    if (!this._ctx || !this.musicGain) return this._musicMuted;
-    this._musicMuted = !this._musicMuted;
-    const now = this._ctx.currentTime;
-    this.musicGain.gain.cancelScheduledValues(now);
-    this.musicGain.gain.setValueAtTime(this.targetMusicGain(), now);
-    return this._musicMuted;
+  playSfx(cue: SfxCue): void {
+    if (!this._ctx || !this.sfxBus || !this.sfxNoise) return;
+    scheduleSfx(this._ctx, this.sfxBus, this.sfxNoise, cue, this._ctx.currentTime);
   }
 
-  get musicMuted(): boolean {
-    return this._musicMuted;
+  toggleAudioMute(): boolean {
+    this._audioMuted = !this._audioMuted;
+    if (this._ctx && this.muteGain) {
+      const now = this._ctx.currentTime;
+      const gain = this.muteGain.gain;
+      gain.cancelScheduledValues(now);
+      gain.setValueAtTime(gain.value, now);
+      gain.linearRampToValueAtTime(this._audioMuted ? 0 : 1, now + MUTE_RAMP_S);
+    }
+    this.peakSamples.length = 0;
+    this._peakDbfs = this._audioMuted ? -Infinity : this._peakDbfs;
+    return this._audioMuted;
+  }
+
+  get audioMuted(): boolean {
+    return this._audioMuted;
   }
 
   get peakDbfs(): number | null {

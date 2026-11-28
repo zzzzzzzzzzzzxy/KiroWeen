@@ -1,0 +1,218 @@
+[
+  {
+    "viewport": "desktop",
+    "musicOnly": {
+      "samples": 21,
+      "maxPeakDbfs": -3.020077823049111,
+      "silent": false
+    },
+    "stackSpec": {
+      "samples": 77,
+      "maxPeakDbfs": -1.3470095807717208,
+      "silent": false,
+      "sfxDelta": {
+        "parry": 1,
+        "deflect": 0,
+        "shatter": 0,
+        "overload": 2,
+        "burnout": 0
+      }
+    },
+    "grabbing": true,
+    "stackHeld": {
+      "samples": 77,
+      "maxPeakDbfs": -1.397683852537528,
+      "silent": false
+    },
+    "pileUp": {
+      "samples": 77,
+      "maxPeakDbfs": -1.2714280531945379,
+      "silent": false,
+      "sfxDelta": {
+        "parry": 1,
+        "deflect": 1,
+        "shatter": 1,
+        "overload": 2,
+        "burnout": 1
+      }
+    },
+    "single": {
+      "parry": {
+        "parry": 1,
+        "deflect": 0,
+        "shatter": 0,
+        "overload": 0,
+        "burnout": 0
+      },
+      "deflect": {
+        "parry": 0,
+        "deflect": 1,
+        "shatter": 0,
+        "overload": 0,
+        "burnout": 0
+      },
+      "shatter": {
+        "parry": 0,
+        "deflect": 0,
+        "shatter": 1,
+        "overload": 0,
+        "burnout": 0
+      },
+      "overload": {
+        "parry": 0,
+        "deflect": 0,
+        "shatter": 0,
+        "overload": 1,
+        "burnout": 0
+      },
+      "burnout": {
+        "parry": 0,
+        "deflect": 0,
+        "shatter": 0,
+        "overload": 0,
+        "burnout": 1
+      },
+      "seam_arc_light_x5": {
+        "parry": 0,
+        "deflect": 0,
+        "shatter": 0,
+        "overload": 0,
+        "burnout": 0
+      }
+    },
+    "sfxCountsTotal": {
+      "parry": 4,
+      "deflect": 2,
+      "shatter": 2,
+      "overload": 6,
+      "burnout": 2
+    },
+    "audioMutedAfterClick": true,
+    "mutedStack": {
+      "samples": 53,
+      "maxPeakDbfs": "-Infinity",
+      "silent": true,
+      "sfxDelta": {
+        "parry": 1,
+        "deflect": 1,
+        "shatter": 1,
+        "overload": 1,
+        "burnout": 1
+      }
+    },
+    "audioMutedAfterM": false,
+    "unmutedAgain": {
+      "samples": 28,
+      "maxPeakDbfs": -1.294151370551584,
+      "silent": false
+    }
+  },
+  {
+    "viewport": "mobile",
+    "musicOnly": {
+      "samples": 21,
+      "maxPeakDbfs": -2.134902982100244,
+      "silent": false
+    },
+    "stackSpec": {
+      "samples": 77,
+      "maxPeakDbfs": -1.2677369665034457,
+      "silent": false,
+      "sfxDelta": {
+        "parry": 1,
+        "deflect": 0,
+        "shatter": 0,
+        "overload": 2,
+        "burnout": 0
+      }
+    },
+    "grabbing": true,
+    "stackHeld": {
+      "samples": 77,
+      "maxPeakDbfs": -1.1043907555003627,
+      "silent": false
+    },
+    "pileUp": {
+      "samples": 76,
+      "maxPeakDbfs": -1.0334501474335698,
+      "silent": false,
+      "sfxDelta": {
+        "parry": 1,
+        "deflect": 1,
+        "shatter": 1,
+        "overload": 2,
+        "burnout": 1
+      }
+    },
+    "single": {
+      "parry": {
+        "parry": 1,
+        "deflect": 0,
+        "shatter": 0,
+        "overload": 0,
+        "burnout": 0
+      },
+      "deflect": {
+        "parry": 0,
+        "deflect": 1,
+        "shatter": 0,
+        "overload": 0,
+        "burnout": 0
+      },
+      "shatter": {
+        "parry": 0,
+        "deflect": 0,
+        "shatter": 1,
+        "overload": 0,
+        "burnout": 0
+      },
+      "overload": {
+        "parry": 0,
+        "deflect": 0,
+        "shatter": 0,
+        "overload": 1,
+        "burnout": 0
+      },
+      "burnout": {
+        "parry": 0,
+        "deflect": 0,
+        "shatter": 0,
+        "overload": 0,
+        "burnout": 1
+      },
+      "seam_arc_light_x5": {
+        "parry": 0,
+        "deflect": 0,
+        "shatter": 0,
+        "overload": 0,
+        "burnout": 0
+      }
+    },
+    "sfxCountsTotal": {
+      "parry": 4,
+      "deflect": 2,
+      "shatter": 2,
+      "overload": 6,
+      "burnout": 2
+    },
+    "audioMutedAfterClick": true,
+    "mutedStack": {
+      "samples": 52,
+      "maxPeakDbfs": "-Infinity",
+      "silent": true,
+      "sfxDelta": {
+        "parry": 1,
+        "deflect": 1,
+        "shatter": 1,
+        "overload": 1,
+        "burnout": 1
+      }
+    },
+    "audioMutedAfterM": false,
+    "unmutedAgain": {
+      "samples": 28,
+      "maxPeakDbfs": -1.2264171499147674,
+      "silent": false
+    }
+  }
+]

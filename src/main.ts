@@ -1,4 +1,12 @@
 import { AudioEngine } from './audio/audio-engine';
+import {
+  createSfxCounts,
+  sfxCuesForAction,
+  sfxCuesForFeedback,
+  tallySfx,
+  type SfxCounts,
+  type SfxCue,
+} from './audio/combat-sfx';
 import { loadSong } from './audio/song';
 import {
   applyPlayerActions,
@@ -45,6 +53,7 @@ import {
   type Rect,
 } from './render/renderer';
 import { computeDraftCardRects, hitTestDraftCard } from './render/splice-picker';
+import { SHAKE_MS, STUMP_FLASH_MS } from './tuning';
 
 type RunPhase = 'ready' | 'playing' | 'drafting' | 'victory' | 'defeat';
 type GrabSource = 'none' | 'pointer' | 'wheel';
@@ -93,7 +102,7 @@ interface NjDebugSnapshot {
   burnoutActive: boolean;
   burnoutRemainingMs: number;
   stridePx: number;
-  musicMuted: boolean;
+  audioMuted: boolean;
   audioState: string | null;
   workletSyncCount: number;
   actionCounts: ActionCounts;
@@ -109,13 +118,7 @@ interface NjDebugSnapshot {
   enemy: EnemyState | null;
   draftChoices: { id: SpliceId; name: string; sector: SectorId }[];
   equippedSplices: string[];
-  sfxCounts: {
-    parry: number;
-    deflect: number;
-    shatter: number;
-    overload: number;
-    burnout: number;
-  };
+  sfxCounts: SfxCounts;
   vfxCounts: {
     sparks: number;
     lightningBolts: number;
@@ -153,10 +156,16 @@ interface NjDebugSnapshot {
   };
 }
 
+interface NjInjection {
+  feedbacks?: BattleFeedback[];
+  actions?: ActionEvent[];
+}
+
 declare global {
   interface Window {
     __nj?: {
       snapshot(): NjDebugSnapshot;
+      inject(input: NjInjection): void;
     };
   }
 }
@@ -201,6 +210,15 @@ let stumpFlashUntilMs = 0;
 let shakeUntilMs = 0;
 let modifiers = computeModifiers(battle.equipped);
 let lastDodgeCritReady = false;
+
+const sfxCounts = createSfxCounts();
+
+function fireSfx(cues: readonly SfxCue[]): void {
+  for (let i = 0; i < cues.length; i++) {
+    tallySfx(sfxCounts, cues[i]);
+    audio.playSfx(cues[i]);
+  }
+}
 
 const actionCounts: ActionCounts = {
   slash: 0,
@@ -283,6 +301,7 @@ function handleBattleFeedback(
 ): void {
   for (let i = 0; i < feedbacks.length; i++) {
     const fb = feedbacks[i];
+    fireSfx(sfxCuesForFeedback(fb));
     switch (fb.type) {
       case 'hit': {
         if (fb.actionType === 'slash') {
@@ -290,32 +309,42 @@ function handleBattleFeedback(
           damageNumbers.spawnText(label, '#ffffff', false, nowMs);
           pushRecentText(label);
           audio.playHit(false);
-          stumpFlashUntilMs = Math.max(stumpFlashUntilMs, nowMs + 60);
+          stumpFlashUntilMs = Math.max(
+            stumpFlashUntilMs,
+            nowMs + STUMP_FLASH_MS.slash,
+          );
         } else if (fb.actionType === 'saw') {
           const label = `${fb.hpDamage}`;
           damageNumbers.spawnText(label, '#ffd166', false, nowMs);
           pushRecentText(label);
           audio.playHit(false);
-          stumpFlashUntilMs = Math.max(stumpFlashUntilMs, nowMs + 50);
+          stumpFlashUntilMs = Math.max(
+            stumpFlashUntilMs,
+            nowMs + STUMP_FLASH_MS.saw,
+          );
         } else if (fb.actionType === 'rip') {
           const label = `${fb.hpDamage} CRIT 拔刀!`;
           damageNumbers.spawnText(label, '#ff3b3b', true, nowMs);
           pushRecentText('CRIT');
           audio.playHit(true);
-          stumpFlashUntilMs = Math.max(stumpFlashUntilMs, nowMs + 100);
-          shakeUntilMs = Math.max(shakeUntilMs, nowMs + 80);
+          stumpFlashUntilMs = Math.max(
+            stumpFlashUntilMs,
+            nowMs + STUMP_FLASH_MS.rip,
+          );
+          shakeUntilMs = Math.max(shakeUntilMs, nowMs + SHAKE_MS.rip);
         } else if (fb.actionType === 'overload') {
           const label = `${fb.hpDamage} LIGHTNING 过载紫电!`;
           damageNumbers.spawnText(label, '#c084fc', true, nowMs);
           pushRecentText('LIGHTNING');
-          audio.playHit(true);
-          stumpFlashUntilMs = Math.max(stumpFlashUntilMs, nowMs + 120);
-          shakeUntilMs = Math.max(shakeUntilMs, nowMs + 100);
+          stumpFlashUntilMs = Math.max(
+            stumpFlashUntilMs,
+            nowMs + STUMP_FLASH_MS.overload,
+          );
+          shakeUntilMs = Math.max(shakeUntilMs, nowMs + SHAKE_MS.overload);
         } else if (fb.actionType === 'seam_arc') {
           const label = `${fb.hpDamage} LIGHTNING`;
           damageNumbers.spawnText(label, '#c084fc', false, nowMs);
           pushRecentText('LIGHTNING');
-          audio.playHit(false);
         }
         break;
       }
@@ -330,7 +359,6 @@ function handleBattleFeedback(
         const label = `${fb.damage} 弹刀`;
         damageNumbers.spawnText(label, '#94a3b8', false, nowMs);
         pushRecentText('DEFLECT');
-        audio.playHit(false);
         break;
       }
       case 'shatter': {
@@ -338,9 +366,11 @@ function handleBattleFeedback(
         const label = `${fb.hpDamage} SHATTER 破盾!`;
         damageNumbers.spawnText(label, '#38bdf8', true, nowMs);
         pushRecentText('SHATTER');
-        audio.playHit(true);
-        stumpFlashUntilMs = Math.max(stumpFlashUntilMs, nowMs + 100);
-        shakeUntilMs = Math.max(shakeUntilMs, nowMs + 90);
+        stumpFlashUntilMs = Math.max(
+          stumpFlashUntilMs,
+          nowMs + STUMP_FLASH_MS.shatter,
+        );
+        shakeUntilMs = Math.max(shakeUntilMs, nowMs + SHAKE_MS.shatter);
         break;
       }
       case 'perfect_parry': {
@@ -348,7 +378,7 @@ function handleBattleFeedback(
         applyParryHeat(state, fb);
         damageNumbers.spawnText('PARRY!', '#79c0ff', true, nowMs);
         pushRecentText('PARRY');
-        shakeUntilMs = Math.max(shakeUntilMs, nowMs + 60);
+        shakeUntilMs = Math.max(shakeUntilMs, nowMs + SHAKE_MS.parry);
         break;
       }
       case 'zombie_hit': {
@@ -361,7 +391,7 @@ function handleBattleFeedback(
           state.x,
         );
         pushRecentText(`-${fb.damage}`);
-        shakeUntilMs = Math.max(shakeUntilMs, nowMs + 100);
+        shakeUntilMs = Math.max(shakeUntilMs, nowMs + SHAKE_MS.zombieHit);
         break;
       }
       case 'heal_interrupted': {
@@ -395,9 +425,10 @@ function handleBattleFeedback(
   }
 }
 
-function handleActions(events: ActionEvent[], nowMs: number): void {
+function reactToActions(events: readonly ActionEvent[], nowMs: number): void {
   for (let i = 0; i < events.length; i++) {
     const ev = events[i];
+    fireSfx(sfxCuesForAction(ev));
     switch (ev.type) {
       case 'slash': {
         actionCounts.slash += 1;
@@ -423,11 +454,15 @@ function handleActions(events: ActionEvent[], nowMs: number): void {
         actionCounts.burnout += 1;
         damageNumbers.spawnText('BURNOUT 肌腱烧断!', '#ff4444', true, nowMs);
         pushRecentText('BURNOUT');
-        shakeUntilMs = Math.max(shakeUntilMs, nowMs + 120);
+        shakeUntilMs = Math.max(shakeUntilMs, nowMs + SHAKE_MS.burnout);
         break;
       }
     }
   }
+}
+
+function handleActions(events: ActionEvent[], nowMs: number): void {
+  reactToActions(events, nowMs);
   const feedbacks = applyPlayerActions(
     battle,
     events,
@@ -479,7 +514,7 @@ if (isDebug && latency) {
         burnoutActive: state.burnoutActive,
         burnoutRemainingMs: burnoutRem,
         stridePx: state.stridePx,
-        musicMuted: audio.musicMuted,
+        audioMuted: audio.audioMuted,
         audioState: audio.ctx?.state ?? null,
         workletSyncCount: audio.workletSyncCount,
         actionCounts: { ...actionCounts },
@@ -502,13 +537,8 @@ if (isDebug && latency) {
           sector: SPLICE_DEFS[id].sector,
         })),
         equippedSplices: [...battle.equipped],
-        sfxCounts: {
-          parry: 0,
-          deflect: 0,
-          shatter: 0,
-          overload: actionCounts.overload,
-          burnout: actionCounts.burnout,
-        },
+        sfxCounts: { ...sfxCounts },
+
         vfxCounts: {
           sparks: 0,
           lightningBolts: 0,
@@ -548,6 +578,15 @@ if (isDebug && latency) {
           restartBtn: null,
         },
       };
+    },
+    inject(input: NjInjection): void {
+      const nowMs = performance.now();
+      if (input.actions) {
+        reactToActions(input.actions, nowMs);
+      }
+      if (input.feedbacks) {
+        handleBattleFeedback(input.feedbacks, nowMs);
+      }
     },
   };
 }
@@ -619,7 +658,7 @@ attachTurntableInput(canvas, () => layout, {
     if (inRect(x, y, btn)) {
       audio.start();
       ensureMusicPlaying();
-      audio.toggleMusicMute();
+      audio.toggleAudioMute();
     }
   },
 });
@@ -628,7 +667,7 @@ window.addEventListener('keydown', (e: KeyboardEvent) => {
   if (e.key === 'm' || e.key === 'M') {
     audio.start();
     ensureMusicPlaying();
-    audio.toggleMusicMute();
+    audio.toggleAudioMute();
   } else if (isDebug && (e.key === 'p' || e.key === 'P')) {
     audio.start();
     if (audio.ctx) {

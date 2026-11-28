@@ -130,7 +130,7 @@ export function draw(
   layout: Layout,
   state: GameState,
   damageNumbers: DamageNumbers,
-  audio: { readonly musicMuted: boolean },
+  audio: { readonly audioMuted: boolean },
   now: number,
   renderState: Stage1RenderState,
 ): void {
@@ -185,7 +185,7 @@ export function draw(
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(
-    audio.musicMuted ? '音乐：关' : '音乐：开',
+    audio.audioMuted ? '声音：关' : '声音：开',
     muteBtn.x + muteBtn.w / 2,
     muteBtn.y + muteBtn.h / 2,
   );

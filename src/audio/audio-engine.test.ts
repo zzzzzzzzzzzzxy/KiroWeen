@@ -1,0 +1,150 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { SFX_BUS_GAIN } from '../tuning';
+import { AudioEngine } from './audio-engine';
+import { FakeAudioContext, type FakeNode } from './audio-fake';
+
+let fake: FakeAudioContext;
+
+beforeEach(() => {
+  fake = new FakeAudioContext();
+  (globalThis as unknown as { AudioContext: unknown }).AudioContext = function () {
+    return fake;
+  };
+});
+
+afterEach(() => {
+  delete (globalThis as unknown as { AudioContext?: unknown }).AudioContext;
+});
+
+function started(): AudioEngine {
+  const engine = new AudioEngine();
+  engine.start();
+  return engine;
+}
+
+function chain(from: FakeNode): FakeNode[] {
+  const path = [from];
+  let cur = from;
+  while (cur.targets.length > 0 && cur.kind !== 'destination') {
+    cur = cur.targets[0];
+    path.push(cur);
+  }
+  return path;
+}
+
+describe('M4-T4 AudioEngine graph', () => {
+  it('wires sfxBus into master, then a hard limiter, the mute gain, the analyser and the destination', () => {
+    started();
+    const [sfxBus] = fake
+      .nodesOf('gain')
+      .filter((n) => n.gain.value === SFX_BUS_GAIN);
+    expect(sfxBus).toBeDefined();
+    expect(chain(sfxBus).map((n) => n.kind)).toEqual([
+      'gain',
+      'compressor',
+      'compressor',
+      'gain',
+      'analyser',
+      'destination',
+    ]);
+  });
+
+  it('configures the second compressor as the G-31 hard limiter', () => {
+    started();
+    const [master, limiter] = fake.nodesOf('compressor');
+    expect(master.threshold.value).toBe(-6);
+    expect(limiter.threshold.value).toBe(-1);
+    expect(limiter.ratio.value).toBe(20);
+    expect(limiter.attack.value).toBe(0.001);
+    expect(master.targets).toEqual([limiter]);
+  });
+
+  it('sends the music gain through the same limiter and mute point', () => {
+    started();
+    const musicGain = fake.nodesOf('gain').find((n) => n.gain.value === 0.5);
+    expect(musicGain).toBeDefined();
+    expect(chain(musicGain!).map((n) => n.kind)).toEqual([
+      'gain',
+      'compressor',
+      'compressor',
+      'gain',
+      'analyser',
+      'destination',
+    ]);
+  });
+
+  it('routes the slice hit sound through sfxBus, not straight into master', () => {
+    const engine = started();
+    const [master] = fake.nodesOf('compressor');
+    const before = fake.nodes.length;
+    engine.playHit(true);
+    const added = fake.nodes.slice(before);
+    const hitGain = added.find((n) => n.kind === 'gain');
+    expect(hitGain).toBeDefined();
+    expect(hitGain!.targets.some((t) => t.gain.value === SFX_BUS_GAIN)).toBe(true);
+    expect(master.targets.includes(hitGain!)).toBe(false);
+  });
+
+  it('routes a combat sfx through sfxBus', () => {
+    const engine = started();
+    const bus = fake.nodesOf('gain').find((n) => n.gain.value === SFX_BUS_GAIN)!;
+    engine.playSfx({ id: 'parry', light: false });
+    const outs = fake.nodesOf('gain').filter((n) => n.targets.includes(bus));
+    expect(outs).toHaveLength(1);
+    expect(outs[0].gain.value).toBeLessThanOrEqual(0.5);
+  });
+
+  it('does nothing before start', () => {
+    const engine = new AudioEngine();
+    expect(() => engine.playSfx({ id: 'parry', light: false })).not.toThrow();
+    expect(() => engine.playHit(false)).not.toThrow();
+    expect(fake.nodes).toHaveLength(0);
+  });
+});
+
+describe('M4-T4 all-audio mute', () => {
+  function muteGainOf(): FakeNode {
+    const analyser = fake.nodesOf('analyser')[0];
+    return fake.nodesOf('gain').find((n) => n.targets.includes(analyser))!;
+  }
+
+  it('starts unmuted with the mute point right before the analyser', () => {
+    const engine = started();
+    expect(engine.audioMuted).toBe(false);
+    expect(muteGainOf().gain.value).toBe(1);
+  });
+
+  it('ramps the mute gain to 0 and back to 1', () => {
+    const engine = started();
+    const mute = muteGainOf();
+    expect(engine.toggleAudioMute()).toBe(true);
+    expect(engine.audioMuted).toBe(true);
+    expect(mute.gain.calls.at(-1)).toEqual(['linear', 0, expect.any(Number)]);
+    expect(engine.toggleAudioMute()).toBe(false);
+    expect(mute.gain.calls.at(-1)).toEqual(['linear', 1, expect.any(Number)]);
+  });
+
+  it('leaves the music gain alone so unmuting restores everything at once', () => {
+    const engine = started();
+    const musicGain = fake.nodesOf('gain').find((n) => n.gain.value === 0.5)!;
+    const callsBefore = musicGain.gain.calls.length;
+    engine.toggleAudioMute();
+    expect(musicGain.gain.calls.length).toBe(callsBefore);
+    expect(musicGain.gain.value).toBe(0.5);
+  });
+
+  it('reads silence right after muting', () => {
+    const engine = started();
+    engine.samplePeak(0);
+    engine.toggleAudioMute();
+    expect(engine.peakDbfs).toBe(-Infinity);
+  });
+
+  it('remembers a mute pressed before the context exists', () => {
+    const engine = new AudioEngine();
+    engine.toggleAudioMute();
+    expect(engine.audioMuted).toBe(true);
+    engine.start();
+    expect(muteGainOf().gain.value).toBe(0);
+  });
+});
