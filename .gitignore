@@ -7,3 +7,4 @@ dist/
 verification/.tools/
 verification/lockframe/out/
 verification/lockframe/states/
+__pycache__/
