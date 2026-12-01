@@ -5,11 +5,13 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:pages": "NJ_BASE=/KiroWeen/ npm run build",
     "preview": "vite preview",
     "test": "vitest run",
     "verify": "bash verification/run.sh",
     "check:terms": "node scripts/check-terms.mjs",
-    "check:mutants": "node scripts/check-mutants.mjs"
+    "check:mutants": "node scripts/check-mutants.mjs",
+    "scan:history": "node scripts/scan-history.mjs"
   },
   "devDependencies": {
     "typescript": "^7.0.2",

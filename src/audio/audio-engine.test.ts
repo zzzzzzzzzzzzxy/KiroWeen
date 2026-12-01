@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SFX_BUS_GAIN } from '../tuning';
 import { AudioEngine } from './audio-engine';
 import { FakeAudioContext, type FakeNode } from './audio-fake';
@@ -13,6 +13,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
   delete (globalThis as unknown as { AudioContext?: unknown }).AudioContext;
 });
 
@@ -129,6 +131,38 @@ describe('M4-T4 AudioEngine graph', () => {
     expect(() => engine.playSfx({ id: 'parry', light: false })).not.toThrow();
     expect(() => engine.playHit(false)).not.toThrow();
     expect(fake.nodes).toHaveLength(0);
+  });
+
+  it('prefixes the worklet addModule path with import.meta.env.BASE_URL', () => {
+    const spy = vi.spyOn(fake.audioWorklet, 'addModule');
+    started();
+    const expectedDefault = `${import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : `${import.meta.env.BASE_URL}/`}scratch-processor.js`;
+    expect(spy).toHaveBeenCalledWith(expectedDefault);
+
+    vi.stubEnv('BASE_URL', '/KiroWeen/');
+    const fakeSub = new FakeAudioContext();
+    (globalThis as unknown as { AudioContext: unknown }).AudioContext = function () {
+      return fakeSub;
+    };
+    const spySub = vi.spyOn(fakeSub.audioWorklet, 'addModule');
+    started();
+    expect(spySub).toHaveBeenCalledWith('/KiroWeen/scratch-processor.js');
+
+    vi.stubEnv('BASE_URL', '/KiroWeen');
+    const fakeNoSlash = new FakeAudioContext();
+    (globalThis as unknown as { AudioContext: unknown }).AudioContext = function () {
+      return fakeNoSlash;
+    };
+    const spyNoSlash = vi.spyOn(fakeNoSlash.audioWorklet, 'addModule');
+    started();
+    expect(spyNoSlash).toHaveBeenCalledWith('/KiroWeen/scratch-processor.js');
+  });
+
+  it('prefixes SONG_URL with import.meta.env.BASE_URL', async () => {
+    vi.stubEnv('BASE_URL', '/KiroWeen/');
+    vi.resetModules();
+    const cfg = await import('../config');
+    expect(cfg.SONG_URL).toBe('/KiroWeen/audio/in-a-heartbeat.mp3');
   });
 });
 

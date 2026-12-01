@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import {
   DUCK_RATIO,
   EXCERPT_OFFSET_S,
@@ -160,8 +161,10 @@ export class AudioEngine {
     musicGain.connect(master);
     this.musicGain = musicGain;
 
+    const baseUrl = import.meta.env.BASE_URL;
+    const workletUrl = `${baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`}scratch-processor.js`;
     ctx.audioWorklet
-      .addModule('/scratch-processor.js')
+      .addModule(workletUrl)
       .then(() => {
         if (this._ctx !== ctx) return;
         const node = new AudioWorkletNode(ctx, 'scratch-processor', {

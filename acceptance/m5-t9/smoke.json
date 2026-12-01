@@ -1,0 +1,60 @@
+[
+  {
+    "viewport": "desktop",
+    "base": "/KiroWeen/",
+    "baseUrl": "http://127.0.0.1:58556/KiroWeen/",
+    "runPhase": "drafting",
+    "wave": 1,
+    "draftChoices": [
+      "double_edge_saw",
+      "superconduct_oil",
+      "charged_iron_maiden"
+    ],
+    "audioStatus200": [
+      {
+        "status": 200,
+        "bytes": 8824414,
+        "path": "/KiroWeen/audio/in-a-heartbeat.mp3"
+      }
+    ],
+    "workletStatus200": [
+      {
+        "status": 200,
+        "path": "/KiroWeen/scratch-processor.js"
+      }
+    ],
+    "notFoundUrls": [],
+    "workletSyncCount": 5,
+    "audioState": "running",
+    "screenshot": "smoke-desktop.png"
+  },
+  {
+    "viewport": "mobile",
+    "base": "/KiroWeen/",
+    "baseUrl": "http://127.0.0.1:58556/KiroWeen/",
+    "runPhase": "drafting",
+    "wave": 1,
+    "draftChoices": [
+      "double_edge_saw",
+      "charged_iron_maiden",
+      "recoil_spring_boots"
+    ],
+    "audioStatus200": [
+      {
+        "status": 200,
+        "bytes": 8824414,
+        "path": "/KiroWeen/audio/in-a-heartbeat.mp3"
+      }
+    ],
+    "workletStatus200": [
+      {
+        "status": 200,
+        "path": "/KiroWeen/scratch-processor.js"
+      }
+    ],
+    "notFoundUrls": [],
+    "workletSyncCount": 6,
+    "audioState": "running",
+    "screenshot": "smoke-mobile.png"
+  }
+]

@@ -46,6 +46,17 @@ VIEWPORTS: dict[str, dict[str, Any]] = {
 }
 
 
+def normalize_base(base: str) -> str:
+    b = base.strip()
+    if not b or b == "/":
+        return "/"
+    if not b.startswith("/"):
+        b = "/" + b
+    if not b.endswith("/"):
+        b = b + "/"
+    return b
+
+
 def _build_env() -> dict[str, str]:
     env = os.environ.copy()
     current_path = env.get("PATH", "")
@@ -77,26 +88,37 @@ def _seed_init_script(seed: int) -> str:
 
 
 class PreviewServer:
-    def __init__(self) -> None:
+    def __init__(self, base: str = "/") -> None:
+        self.base = normalize_base(base)
         self._proc: subprocess.Popen[bytes] | None = None
         self._port: int | None = None
         self._built_checked = False
+
+    def _server_env(self) -> dict[str, str]:
+        env = _build_env()
+        env["NJ_BASE"] = self.base
+        return env
 
     @property
     def base_url(self) -> str:
         self.ensure_started()
         assert self._port is not None
-        return f"http://127.0.0.1:{self._port}"
+        return f"http://127.0.0.1:{self._port}{self.base}"
 
     def ensure_built(self, force: bool = False) -> None:
         if self._built_checked and not force:
             return
         dist_index = REPO_ROOT / "dist" / "index.html"
-        if force or not dist_index.is_file():
+        expected_src = f'src="{self.base}assets/'
+        dist_matches = (
+            dist_index.is_file()
+            and expected_src in dist_index.read_text(encoding="utf-8")
+        )
+        if force or not dist_matches:
             res = subprocess.run(
                 ["npm", "run", "build"],
                 cwd=str(REPO_ROOT),
-                env=_build_env(),
+                env=self._server_env(),
                 capture_output=True,
                 text=True,
                 check=False,
@@ -109,7 +131,7 @@ class PreviewServer:
 
     def ensure_started(self, force_build: bool = False) -> str:
         if self._proc is not None and self._proc.poll() is None and self._port is not None:
-            return f"http://127.0.0.1:{self._port}"
+            return f"http://127.0.0.1:{self._port}{self.base}"
 
         self.ensure_built(force=force_build)
         port = _find_free_port()
@@ -122,16 +144,18 @@ class PreviewServer:
             "--port",
             str(port),
             "--strictPort",
+            "--base",
+            self.base,
         ]
         self._proc = subprocess.Popen(
             cmd,
             cwd=str(REPO_ROOT),
-            env=_build_env(),
+            env=self._server_env(),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
         )
         self._port = port
-        url = f"http://127.0.0.1:{port}/"
+        url = f"http://127.0.0.1:{port}{self.base}"
         deadline = time.monotonic() + 15.0
         while time.monotonic() < deadline:
             if self._proc.poll() is not None:
@@ -141,7 +165,7 @@ class PreviewServer:
             try:
                 with urllib.request.urlopen(url, timeout=0.5) as resp:
                     if resp.status == 200:
-                        return f"http://127.0.0.1:{port}"
+                        return url
             except (urllib.error.URLError, TimeoutError, ConnectionError):
                 time.sleep(0.05)
 
@@ -163,6 +187,7 @@ class PreviewServer:
                 self._proc.stderr.close()
             self._proc = None
             self._port = None
+        self._built_checked = False
 
 
 @dataclass
@@ -175,10 +200,16 @@ class TestSession:
     height: int
     use_clock: bool
     base_url: str
+    base: str = "/"
     console_errors: list[str] = field(default_factory=list)
     page_errors: list[str] = field(default_factory=list)
     external_requests: list[str] = field(default_factory=list)
     audio_responses: list[tuple[int, int]] = field(default_factory=list)
+    audio_response_records: list[tuple[int, int, str]] = field(default_factory=list)
+    worklet_responses: list[tuple[int, str]] = field(default_factory=list)
+    not_found_urls: list[str] = field(default_factory=list)
+    response_records: list[tuple[int, str]] = field(default_factory=list)
+    _fetch_cdp: CDPSession | None = None
     _closed: bool = False
 
     def snapshot(self) -> dict[str, Any]:
@@ -188,6 +219,15 @@ class TestSession:
         if snap is None:
             raise AssertionError("window.__nj.snapshot() is not available on ?debug=1")
         return snap
+
+    def wait_real(self, ms: float) -> None:
+        if ms <= 0:
+            return
+        if self.use_clock:
+            time.sleep(ms / 1000.0)
+            self.page.evaluate("() => 0")
+        else:
+            self.page.wait_for_timeout(ms)
 
     def step(self, ms: float) -> None:
         if ms <= 0:
@@ -216,21 +256,35 @@ class TestSession:
             raise AssertionError(f"Uncaught page errors detected: {self.page_errors}")
         if self.external_requests:
             raise AssertionError(f"External network requests forbidden: {self.external_requests}")
+        if self.not_found_urls:
+            raise AssertionError(f"HTTP 404 responses detected: {self.not_found_urls}")
 
-    def verify_audio_asset_loaded(self) -> None:
-        deadline = time.monotonic() + 3.0
+    def verify_audio_asset_loaded(self, expected_status: int | None = None, timeout_s: float = 15.0) -> None:
+        deadline = time.monotonic() + timeout_s
         while not self.audio_responses and time.monotonic() < deadline:
-            self.step(32)
+            self.wait_real(25)
         if not self.audio_responses:
-            raise AssertionError("Expected request for /audio/in-a-heartbeat.mp3 was not observed")
-        ok = any(status in (200, 206) and length > 0 for status, length in self.audio_responses)
+            raise AssertionError("Expected request for audio/in-a-heartbeat.mp3 was not observed")
+        allowed = (expected_status,) if expected_status is not None else (200, 206)
+        ok = any(status in allowed and length > 0 for status, length in self.audio_responses)
         if not ok:
-            raise AssertionError(f"/audio/in-a-heartbeat.mp3 bad responses: {self.audio_responses}")
+            raise AssertionError(f"audio/in-a-heartbeat.mp3 bad responses: {self.audio_responses}")
+
+    def verify_worklet_asset_loaded(self, expected_status: int = 200, timeout_s: float = 15.0) -> None:
+        deadline = time.monotonic() + timeout_s
+        while not self.worklet_responses and time.monotonic() < deadline:
+            self.wait_real(25)
+        if not self.worklet_responses:
+            raise AssertionError("Expected request for scratch-processor.js was not observed")
+        ok = all(status == expected_status for status, _ in self.worklet_responses)
+        if not ok:
+            raise AssertionError(f"scratch-processor.js bad responses: {self.worklet_responses}")
 
     def close(self) -> None:
         if self._closed:
             return
         self._closed = True
+        self._fetch_cdp = None
         try:
             self.context.close()
         except Exception:
@@ -238,13 +292,25 @@ class TestSession:
 
 
 class BrowserHarness:
-    def __init__(self) -> None:
-        self.server = PreviewServer()
+    def __init__(self, base: str = "/", target_url: str | None = None) -> None:
+        self.target_url = target_url.strip() if target_url else None
+        if self.target_url:
+            parsed = urlparse(self.target_url)
+            if not parsed.scheme or not parsed.netloc:
+                raise ValueError(f"Invalid target_url: {target_url}")
+            self.base = normalize_base(parsed.path or "/")
+            self._normalized_target_url = f"{parsed.scheme}://{parsed.netloc}{self.base}"
+            self.server: PreviewServer | None = None
+        else:
+            self.base = normalize_base(base)
+            self._normalized_target_url = None
+            self.server = PreviewServer(base=self.base)
         self._pw: Playwright | None = None
         self._browser: Browser | None = None
 
     def ensure_ready(self, force_build: bool = False) -> None:
-        self.server.ensure_started(force_build=force_build)
+        if self.server is not None:
+            self.server.ensure_started(force_build=force_build)
         if self._browser is None:
             env = _build_env()
             if "PLAYWRIGHT_BROWSERS_PATH" in env:
@@ -265,11 +331,23 @@ class BrowserHarness:
         use_clock: bool = True,
         seed: int | None = None,
         url_query: str = "?debug=1",
+        base: str | None = None,
     ) -> TestSession:
+        if base is not None and self.server is not None:
+            norm = normalize_base(base)
+            if norm != self.server.base:
+                self.server.stop()
+                self.server = PreviewServer(base=norm)
+                self.base = norm
+
         self.ensure_ready()
         assert self._browser is not None
         spec = VIEWPORTS[viewport]
-        base_url = self.server.base_url
+        if self._normalized_target_url is not None:
+            base_url = self._normalized_target_url
+        else:
+            assert self.server is not None
+            base_url = self.server.base_url
         parsed_base = urlparse(base_url)
 
         context = self._browser.new_context(
@@ -283,6 +361,11 @@ class BrowserHarness:
 
         page = context.new_page()
         cdp = context.new_cdp_session(page) if spec["has_touch"] else None
+        fetch_cdp = context.new_cdp_session(page)
+        fetch_cdp.send(
+            "Fetch.enable",
+            {"patterns": [{"urlPattern": "*scratch-processor.js*", "requestStage": "Response"}]},
+        )
 
         session = TestSession(
             page=page,
@@ -293,7 +376,43 @@ class BrowserHarness:
             height=spec["height"],
             use_clock=use_clock,
             base_url=base_url,
+            base=self.base,
+            _fetch_cdp=fetch_cdp,
         )
+
+        def is_same_origin(p: Any) -> bool:
+            if p.scheme != parsed_base.scheme:
+                return False
+            if p.netloc == parsed_base.netloc:
+                return True
+            if p.hostname in ("127.0.0.1", "localhost") and parsed_base.hostname in ("127.0.0.1", "localhost"):
+                return p.port == parsed_base.port
+            return False
+
+        def on_fetch_paused(ev: dict[str, Any]) -> None:
+            req_url = str(ev.get("request", {}).get("url", ""))
+            status = ev.get("responseStatusCode")
+            err_reason = ev.get("responseErrorReason")
+            if status is not None:
+                status_int = int(status)
+                session.response_records.append((status_int, req_url))
+                if status_int == 404:
+                    session.not_found_urls.append(req_url)
+                if "/scratch-processor.js" in req_url:
+                    session.worklet_responses.append((status_int, req_url))
+            try:
+                if err_reason:
+                    fetch_cdp.send(
+                        "Fetch.failRequest",
+                        {"requestId": ev["requestId"], "errorReason": err_reason},
+                    )
+                else:
+                    fetch_cdp.send(
+                        "Fetch.continueResponse",
+                        {"requestId": ev["requestId"]},
+                    )
+            except Exception:
+                pass
 
         def on_console(msg: ConsoleMessage) -> None:
             if msg.type == "error":
@@ -304,6 +423,9 @@ class BrowserHarness:
 
         def on_response(resp: Response) -> None:
             u = resp.url
+            session.response_records.append((resp.status, u))
+            if resp.status == 404:
+                session.not_found_urls.append(u)
             if "/audio/in-a-heartbeat.mp3" in u:
                 try:
                     cl = int(resp.headers.get("content-length") or "0")
@@ -315,6 +437,9 @@ class BrowserHarness:
                     except Exception:
                         cl = 1
                 session.audio_responses.append((resp.status, cl))
+                session.audio_response_records.append((resp.status, cl, u))
+            if "/scratch-processor.js" in u:
+                session.worklet_responses.append((resp.status, u))
 
         def on_route(route: Route) -> None:
             u = route.request.url
@@ -322,12 +447,13 @@ class BrowserHarness:
             if p.scheme in ("data", "blob", "about"):
                 route.continue_()
                 return
-            if p.scheme in ("http", "https") and p.hostname in ("127.0.0.1", "localhost") and p.port == parsed_base.port:
+            if is_same_origin(p):
                 route.continue_()
                 return
             session.external_requests.append(u)
             route.abort()
 
+        fetch_cdp.on("Fetch.requestPaused", on_fetch_paused)
         page.on("console", on_console)
         page.on("pageerror", on_pageerror)
         page.on("response", on_response)
@@ -336,16 +462,21 @@ class BrowserHarness:
         if use_clock:
             page.clock.install()
 
-        page.goto(f"{base_url}/{url_query}", wait_until="domcontentloaded")
-        page.wait_for_selector("canvas#game", state="attached", timeout=5000)
+        query = (
+            url_query
+            if (not url_query or url_query.startswith("?") or url_query.startswith("#"))
+            else f"?{url_query}"
+        )
+        page.goto(f"{base_url}{query}", wait_until="domcontentloaded")
+        page.wait_for_selector("canvas#game", state="attached", timeout=15000)
         if use_clock:
-            for _ in range(10):
+            for _ in range(20):
                 has_nj = page.evaluate("() => Boolean(window.__nj && typeof window.__nj.snapshot === 'function')")
                 if has_nj:
                     break
                 page.clock.run_for(16)
         else:
-            page.wait_for_function("() => Boolean(window.__nj && typeof window.__nj.snapshot === 'function')", timeout=5000)
+            page.wait_for_function("() => Boolean(window.__nj && typeof window.__nj.snapshot === 'function')", timeout=15000)
             page.wait_for_timeout(32)
 
         return session
@@ -363,15 +494,22 @@ class BrowserHarness:
             except Exception:
                 pass
             self._pw = None
-        self.server.stop()
+        if self.server is not None:
+            self.server.stop()
 
 
 _GLOBAL_HARNESS: BrowserHarness | None = None
 
 
-def get_harness() -> BrowserHarness:
+def get_harness(base: str = "/", target_url: str | None = None) -> BrowserHarness:
     global _GLOBAL_HARNESS
+    norm = normalize_base(base)
+    if _GLOBAL_HARNESS is not None and (
+        _GLOBAL_HARNESS.base != norm or _GLOBAL_HARNESS.target_url != target_url
+    ):
+        _GLOBAL_HARNESS.shutdown()
+        _GLOBAL_HARNESS = None
     if _GLOBAL_HARNESS is None:
-        _GLOBAL_HARNESS = BrowserHarness()
+        _GLOBAL_HARNESS = BrowserHarness(base=base, target_url=target_url)
         atexit.register(_GLOBAL_HARNESS.shutdown)
     return _GLOBAL_HARNESS

@@ -70,7 +70,10 @@ export const START_LEAD_MS = 100;
 export const EXCERPT_OFFSET_S = 73.860;
 export const SONG_SHA256 =
   '0e39d5aea608dea7b3ca041c1999d33db98f0747b9062eac1757bb299b95b7e9';
-export const SONG_URL = '/audio/in-a-heartbeat.mp3';
+const BASE_URL = import.meta.env.BASE_URL.endsWith('/')
+  ? import.meta.env.BASE_URL
+  : `${import.meta.env.BASE_URL}/`;
+export const SONG_URL = `${BASE_URL}audio/in-a-heartbeat.mp3`;
 export const ATTRIBUTION =
   'Music: "In a Heartbeat" Kevin MacLeod (incompetech.com) · CC BY 4.0';
 export const MUSIC_GAIN = 0.5;

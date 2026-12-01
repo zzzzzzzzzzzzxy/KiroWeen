@@ -14,7 +14,7 @@
 - 只做当前 ticket 声明的内容与文件；spec 模糊、矛盾或测试结果对不上：写进 `open-questions.md` 并停下，不猜、不调参数。
 - 代码文件不写注释（`check-terms` 会拦）；设计原因满足 ADR 三道门才写 ADR。
 - 被用户或评审纠正的问题，当场记进 `CORRECTIONS.md`；机械类纠正当场变成自动检查，判断类出现 2 次再升格。
-- 技术约束：TypeScript strict + Vite + Canvas 2D + Web Audio；运行时依赖为 0，不新增 npm 包；除同源 `/audio/in-a-heartbeat.mp3` 外不发网络请求。
+- 技术约束：TypeScript strict + Vite + Canvas 2D + Web Audio；运行时依赖为 0，不新增 npm 包；除同源 `BASE_URL` 下的音频与 worklet 外不发网络请求。
 - 每个 ticket 的门：`npm test`、`npm run build` 通过；改到 `src/core/game-state.ts`、`src/core/timeline.ts`、`src/record/sector.ts` 或 `src/config.ts` 锁帧常量时，按 `.kiro/skills/verify-lock-frame/SKILL.md` 跑 `npm run verify`；改到 `src/combat/enemy.ts`、`src/combat/combat-config.ts` 或 `src/render/layout.ts` 的 `attackRangePx` / `enemySpawnX` 时，按 `.kiro/skills/verify-enemy-fsm/SKILL.md` 跑 `npm run verify`。
 
 ## Git
