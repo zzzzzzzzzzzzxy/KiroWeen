@@ -16,7 +16,32 @@ const LIMITER_KNEE_DB = 0;
 const LIMITER_RATIO = 20;
 const LIMITER_ATTACK_S = 0.001;
 const LIMITER_RELEASE_S = 0.05;
+const CLIP_THRESHOLD = 0.97;
+const CLIP_CURVE_SAMPLES = 4097;
 const MUTE_RAMP_S = 0.01;
+
+function f32Floor(limit: number): number {
+  const f = Math.fround(limit);
+  if (f <= limit) return f;
+  const buf = new ArrayBuffer(4);
+  const view = new DataView(buf);
+  view.setFloat32(0, f);
+  view.setUint32(0, view.getUint32(0) - 1);
+  return view.getFloat32(0);
+}
+
+function createHardClipCurve(
+  threshold: number,
+  samples: number,
+): Float32Array<ArrayBuffer> {
+  const bound = f32Floor(threshold);
+  const curve = new Float32Array(samples);
+  for (let i = 0; i < samples; i++) {
+    const x = (i * 2) / (samples - 1) - 1;
+    curve[i] = Math.max(-bound, Math.min(bound, x));
+  }
+  return curve;
+}
 
 function createMonoBuffer(ctx: AudioContext, data: Float32Array): AudioBuffer {
   const buf = ctx.createBuffer(1, data.length, ctx.sampleRate);
@@ -55,6 +80,7 @@ export class AudioEngine {
   private chopReversed: AudioBuffer | null = null;
   private master: DynamicsCompressorNode | null = null;
   private limiter: DynamicsCompressorNode | null = null;
+  private clipper: WaveShaperNode | null = null;
   private muteGain: GainNode | null = null;
   private sfxBus: GainNode | null = null;
   private sfxNoise: AudioBuffer | null = null;
@@ -97,17 +123,23 @@ export class AudioEngine {
     limiter.attack.value = LIMITER_ATTACK_S;
     limiter.release.value = LIMITER_RELEASE_S;
 
+    const clipper = ctx.createWaveShaper();
+    clipper.curve = createHardClipCurve(CLIP_THRESHOLD, CLIP_CURVE_SAMPLES);
+    clipper.oversample = 'none';
+
     const muteGain = ctx.createGain();
     muteGain.gain.value = this._audioMuted ? 0 : 1;
 
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 2048;
     master.connect(limiter);
-    limiter.connect(muteGain);
+    limiter.connect(clipper);
+    clipper.connect(muteGain);
     muteGain.connect(analyser);
     analyser.connect(ctx.destination);
     this.master = master;
     this.limiter = limiter;
+    this.clipper = clipper;
     this.muteGain = muteGain;
     this.analyser = analyser;
     this.analyserBuf = new Float32Array(analyser.fftSize);

@@ -2,9 +2,10 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const SCAN_ROOTS = ['src', 'tests', 'verification'];
+export const SCAN_ROOTS = ['src', 'tests', 'verification', 'scripts'];
 export const COMMENT_EXTENSIONS = ['.ts', '.tsx', '.mjs', '.py'];
 export const TERM_EXTENSIONS = ['.ts', '.tsx', '.py'];
+const TERM_SKIP_PREFIXES = ['scripts/'];
 const SKIP_DIRS = new Set(['node_modules', 'dist', '.tools', 'out', 'states']);
 
 export const GLOSSARY_TYPES = [
@@ -495,7 +496,9 @@ export function checkText(file, text, obsolete, options = {}) {
     }
   }
 
-  if (TERM_EXTENSIONS.includes(ext)) {
+  const normalizedFile = file.replace(/\\/g, '/');
+  const skipTerms = TERM_SKIP_PREFIXES.some((prefix) => normalizedFile.startsWith(prefix));
+  if (TERM_EXTENSIONS.includes(ext) && !skipTerms) {
     for (const item of obsolete) {
       const re = termRegExp(item);
       let m;

@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -12,6 +13,7 @@ import {
   formatViolation,
   glossaryTicks,
   parseObsoleteTerms,
+  SCAN_ROOTS,
 } from './check-terms.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -302,8 +304,38 @@ describe('check-terms: GLOSSARY obsolete terms', () => {
   });
 });
 
+describe('check-terms: scripts scanning', () => {
+  it('includes scripts in SCAN_ROOTS', () => {
+    expect(SCAN_ROOTS).toContain('scripts');
+  });
+
+  it('scans scripts/*.mjs and scripts/*.ts for comments but skips obsolete-term checks', () => {
+    const sample = 'const x = "Cleave";\n// line\n/* block */\n';
+    expect(kinds(sample, 'scripts/tool.mjs')).toEqual(['comment@2', 'comment@3']);
+    expect(kinds(sample, 'scripts/tool.ts')).toEqual(['comment@2', 'comment@3']);
+    expect(kinds(sample, 'src/tool.ts')).toEqual(['comment@2', 'comment@3', 'term@1']);
+  });
+
+  it('catches comments in scripts/*.mjs and scripts/*.ts via checkRepo while ignoring obsolete terms there', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'check-terms-scripts-'));
+    try {
+      writeFileSync(join(dir, 'GLOSSARY.md'), glossary);
+      mkdirSync(join(dir, 'scripts'));
+      writeFileSync(join(dir, 'scripts', 'a.mjs'), 'const x = "Cleave";\n// mjs comment\n');
+      writeFileSync(join(dir, 'scripts', 'b.ts'), 'const y = "Penitent";\n/* ts comment */\n');
+      const scriptViolations = checkRepo(dir).filter((v) => v.file.startsWith('scripts/'));
+      expect(scriptViolations).toEqual([
+        expect.objectContaining({ file: 'scripts/a.mjs', line: 2, kind: 'comment' }),
+        expect.objectContaining({ file: 'scripts/b.ts', line: 2, kind: 'comment' }),
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('check-terms: repository', () => {
-  it('src, tests and verification have no comment or obsolete-term violations', () => {
+  it('src, tests, verification and scripts have no violations', () => {
     const violations = checkRepo(root).map(formatViolation);
     expect(violations).toEqual([]);
   });

@@ -115,6 +115,22 @@ export class FakeNode {
     return this.props.buffer;
   }
 
+  set curve(v: Float32Array | null) {
+    this.props.curve = v;
+  }
+
+  get curve(): Float32Array | null {
+    return (this.props.curve as Float32Array | null | undefined) ?? null;
+  }
+
+  set oversample(v: string) {
+    this.props.oversample = v;
+  }
+
+  get oversample(): string {
+    return String(this.props.oversample ?? 'none');
+  }
+
   fftSize = 2048;
 
   getFloatTimeDomainData(out: Float32Array): void {
@@ -179,6 +195,10 @@ export class FakeAudioContext {
 
   createBufferSource(): FakeNode {
     return this.make('bufferSource');
+  }
+
+  createWaveShaper(): FakeNode {
+    return this.make('waveShaper');
   }
 
   createBuffer(channels: number, length: number, sampleRate: number): FakeBuffer {

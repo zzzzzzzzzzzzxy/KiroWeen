@@ -1,0 +1,64 @@
+[
+  {
+    "viewport": "desktop",
+    "g31Spec": {
+      "samples": 64,
+      "maxPeakDbfs": -1.4265382704215623,
+      "silent": false,
+      "sfxDelta": {
+        "parry": 1,
+        "deflect": 0,
+        "shatter": 0,
+        "overload": 2,
+        "burnout": 0
+      }
+    },
+    "extremeBurst": {
+      "waves": 1,
+      "soundsPerWave": 45,
+      "totalSounds": 45,
+      "triggerElapsedMs": 3.6,
+      "samples": 67,
+      "maxPeakDbfs": -0.26456559221538634,
+      "silent": false,
+      "sfxDelta": {
+        "parry": 7,
+        "deflect": 6,
+        "shatter": 6,
+        "overload": 7,
+        "burnout": 6
+      }
+    }
+  },
+  {
+    "viewport": "mobile",
+    "g31Spec": {
+      "samples": 72,
+      "maxPeakDbfs": -1.3994882876110761,
+      "silent": false,
+      "sfxDelta": {
+        "parry": 1,
+        "deflect": 0,
+        "shatter": 0,
+        "overload": 2,
+        "burnout": 0
+      }
+    },
+    "extremeBurst": {
+      "waves": 1,
+      "soundsPerWave": 45,
+      "totalSounds": 45,
+      "triggerElapsedMs": 3.2,
+      "samples": 71,
+      "maxPeakDbfs": -0.26456559221538634,
+      "silent": false,
+      "sfxDelta": {
+        "parry": 7,
+        "deflect": 6,
+        "shatter": 6,
+        "overload": 7,
+        "burnout": 6
+      }
+    }
+  }
+]

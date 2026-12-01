@@ -43,6 +43,7 @@ describe('M4-T4 AudioEngine graph', () => {
       'gain',
       'compressor',
       'compressor',
+      'waveShaper',
       'gain',
       'analyser',
       'destination',
@@ -52,11 +53,39 @@ describe('M4-T4 AudioEngine graph', () => {
   it('configures the second compressor as the G-31 hard limiter', () => {
     started();
     const [master, limiter] = fake.nodesOf('compressor');
+    const [clipper] = fake.nodesOf('waveShaper');
     expect(master.threshold.value).toBe(-6);
     expect(limiter.threshold.value).toBe(-1);
     expect(limiter.ratio.value).toBe(20);
     expect(limiter.attack.value).toBe(0.001);
     expect(master.targets).toEqual([limiter]);
+    expect(limiter.targets).toEqual([clipper]);
+  });
+
+  it('wires limiter -> clipper -> muteGain with a hard-clipping curve bounded at +-0.97', () => {
+    started();
+    const [, limiter] = fake.nodesOf('compressor');
+    const [clipper] = fake.nodesOf('waveShaper');
+    const analyser = fake.nodesOf('analyser')[0];
+    const muteGain = fake.nodesOf('gain').find((n) => n.targets.includes(analyser));
+    expect(clipper).toBeDefined();
+    expect(muteGain).toBeDefined();
+    expect(limiter.targets).toEqual([clipper]);
+    expect(clipper.targets).toEqual([muteGain!]);
+    expect(clipper.oversample).toBe('none');
+
+    const curve = clipper.curve as Float32Array;
+    expect(curve).toBeInstanceOf(Float32Array);
+    expect(curve.length).toBeGreaterThanOrEqual(3);
+    expect(Math.abs(curve[0])).toBeLessThanOrEqual(0.97);
+    expect(Math.abs(curve[curve.length - 1])).toBeLessThanOrEqual(0.97);
+    expect(curve[0]).toBeCloseTo(-0.97, 5);
+    expect(curve[curve.length - 1]).toBeCloseTo(0.97, 5);
+    expect(curve[(curve.length - 1) >> 1]).toBe(0);
+    expect(curve[(curve.length - 1) >> 2]).toBeCloseTo(-0.5, 4);
+    for (let i = 0; i < curve.length; i++) {
+      expect(Math.abs(curve[i])).toBeLessThanOrEqual(0.97);
+    }
   });
 
   it('sends the music gain through the same limiter and mute point', () => {
@@ -67,6 +96,7 @@ describe('M4-T4 AudioEngine graph', () => {
       'gain',
       'compressor',
       'compressor',
+      'waveShaper',
       'gain',
       'analyser',
       'destination',
