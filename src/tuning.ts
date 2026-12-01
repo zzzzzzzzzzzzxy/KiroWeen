@@ -320,9 +320,11 @@ export const HUD_BADGE = {
   padXPx: 9,
   minWidthPx: 48,
   fontPx: 12,
-  glowBlurPx: 10,
+  borderWidthPx: 2,
+  readyBorderWidthPx: 2.5,
   glowPulseMs: 140,
-  readyBorderColor: '#fde047',
+  readyPulseAlphaMin: 0.16,
+  readyPulseAlphaMax: 0.36,
 } as const;
 
 export const END_MODAL = {
@@ -340,10 +342,62 @@ export const END_MODAL = {
   buttonWidthPx: 160,
   buttonHeightPx: 44,
   buttonFontPx: 18,
-  backdropAlpha: 0.55,
-  panelColor: 'rgba(18, 18, 22, 0.96)',
-  victoryColor: '#4ade80',
-  defeatColor: '#f87171',
+  panelBorderWidthPx: 3,
+  innerFrameInsetPx: 5,
+  buttonBorderWidthPx: 2,
+} as const;
+
+export const WAVE_BANNER = {
+  durationMs: 2600,
+  fadeInMs: 160,
+  fadeOutMs: 420,
+  topGapPx: 4,
+  sideMarginPx: 16,
+  maxWidthPx: 340,
+  heightPx: 36,
+  borderWidthPx: 2.5,
+  innerInsetPx: 3,
+  waveChipWidthPx: 82,
+  waveFontPx: 13,
+  nameFontPx: 16,
+} as const;
+
+export const PICKER_STYLE = {
+  cardGapPx: 12,
+  sideMarginPx: 16,
+  titleBlockHeightPx: 64,
+  rowMinWidthPx: 720,
+  rowCardMaxWidthPx: 340,
+  rowCardMaxHeightPx: 240,
+  columnCardMaxHeightPx: 190,
+  cardPadPx: 14,
+  cardBorderWidthPx: 2.5,
+  cardInnerInsetPx: 4,
+  accentBarHeightPx: 5,
+  tagHeightPx: 22,
+  tagFontPx: 13,
+  titleFontPx: 23,
+  bodyFontMaxPx: 17,
+  bodyFontMinPx: 11,
+  headerTitleFontPx: 25,
+  headerSubtitleFontPx: 14,
+} as const;
+
+export const TURNTABLE_STYLE = {
+  hatchStepPx: 9,
+  hatchLineWidthPx: 1,
+  sectorAlpha: 0.88,
+  sectorBurnoutAlpha: 0.36,
+  sectorReadyAlpha: 0.96,
+  sectorHatchStepPx: 9,
+  grooveCount: 4,
+  frameFontMinPx: 10,
+  frameFontRatio: 0.085,
+  hitLineWidthPx: 3,
+  boundaryLineWidthPx: 2.5,
+  spliceMarkBorderWidthPx: 2,
+  needleWidthPx: 4,
+  hubFontRatio: 0.1,
 } as const;
 
 export const MODEL_STYLE = {
@@ -378,4 +432,11 @@ export const MODEL_STYLE = {
   zombieScaleRatio: 0.65,
   zombieFlashAlpha: 0.35,
   zombieStrobePulseMs: 120,
+  nameplateHeightPx: 20,
+  phaseBadgeHeightPx: 16,
+  overheadGapPx: 4,
+  overheadStackGapPx: 3,
+  nameplatePadXPx: 16,
+  nameplateFontPx: 12,
+  phaseFontPx: 10,
 } as const;

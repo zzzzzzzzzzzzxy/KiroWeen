@@ -1,0 +1,242 @@
+{
+  "viewports": {
+    "desktop": {
+      "viewport": "desktop",
+      "shots": {
+        "wave1": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-5a68e0c5-d3a80ee5c9114673/acceptance/m5-t5/wave1-desktop.png",
+        "draft": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-5a68e0c5-d3a80ee5c9114673/acceptance/m5-t5/draft-desktop.png",
+        "wave2": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-5a68e0c5-d3a80ee5c9114673/acceptance/m5-t5/wave2-desktop.png",
+        "wave3": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-5a68e0c5-d3a80ee5c9114673/acceptance/m5-t5/wave3-desktop.png",
+        "end": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-5a68e0c5-d3a80ee5c9114673/acceptance/m5-t5/end-desktop.png"
+      },
+      "endRunPhase": "defeat",
+      "equippedSplices": [
+        "double_edge_saw",
+        "recoil_spring_boots"
+      ],
+      "fingerprints": {
+        "wave1": [
+          [
+            221,
+            208,
+            178,
+            255
+          ],
+          [
+            223,
+            208,
+            176,
+            255
+          ],
+          [
+            221,
+            208,
+            178,
+            255
+          ],
+          [
+            208,
+            188,
+            141,
+            255
+          ],
+          [
+            221,
+            208,
+            178,
+            255
+          ]
+        ],
+        "wave2": [
+          [
+            220,
+            204,
+            170,
+            255
+          ],
+          [
+            223,
+            208,
+            176,
+            255
+          ],
+          [
+            221,
+            208,
+            178,
+            255
+          ],
+          [
+            207,
+            199,
+            180,
+            255
+          ],
+          [
+            221,
+            208,
+            178,
+            255
+          ]
+        ],
+        "wave3": [
+          [
+            220,
+            204,
+            170,
+            255
+          ],
+          [
+            245,
+            237,
+            214,
+            255
+          ],
+          [
+            216,
+            200,
+            165,
+            255
+          ],
+          [
+            158,
+            138,
+            107,
+            255
+          ],
+          [
+            219,
+            202,
+            168,
+            255
+          ]
+        ]
+      }
+    },
+    "mobile": {
+      "viewport": "mobile",
+      "shots": {
+        "wave1": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-5a68e0c5-d3a80ee5c9114673/acceptance/m5-t5/wave1-mobile.png",
+        "draft": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-5a68e0c5-d3a80ee5c9114673/acceptance/m5-t5/draft-mobile.png",
+        "wave2": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-5a68e0c5-d3a80ee5c9114673/acceptance/m5-t5/wave2-mobile.png",
+        "wave3": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-5a68e0c5-d3a80ee5c9114673/acceptance/m5-t5/wave3-mobile.png",
+        "end": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-5a68e0c5-d3a80ee5c9114673/acceptance/m5-t5/end-mobile.png"
+      },
+      "endRunPhase": "victory",
+      "equippedSplices": [
+        "barbed_soul_hook",
+        "charged_iron_maiden"
+      ],
+      "fingerprints": {
+        "wave1": [
+          [
+            171,
+            174,
+            164,
+            255
+          ],
+          [
+            223,
+            208,
+            176,
+            255
+          ],
+          [
+            221,
+            208,
+            178,
+            255
+          ],
+          [
+            200,
+            164,
+            141,
+            255
+          ],
+          [
+            143,
+            123,
+            93,
+            255
+          ]
+        ],
+        "wave2": [
+          [
+            220,
+            204,
+            171,
+            255
+          ],
+          [
+            221,
+            208,
+            178,
+            255
+          ],
+          [
+            207,
+            199,
+            180,
+            255
+          ],
+          [
+            207,
+            199,
+            180,
+            255
+          ],
+          [
+            207,
+            199,
+            180,
+            255
+          ]
+        ],
+        "wave3": [
+          [
+            220,
+            204,
+            171,
+            255
+          ],
+          [
+            245,
+            237,
+            214,
+            255
+          ],
+          [
+            158,
+            138,
+            107,
+            255
+          ],
+          [
+            214,
+            197,
+            161,
+            255
+          ],
+          [
+            179,
+            120,
+            97,
+            255
+          ]
+        ]
+      }
+    }
+  },
+  "drawP95": {
+    "desktop": {
+      "viewport": "desktop",
+      "drawP95Final": 0.7000000476837158,
+      "drawP95Max": 0.7999999523162842
+    },
+    "mobile": {
+      "viewport": "mobile",
+      "drawP95Final": 0.6000001430511475,
+      "drawP95Max": 0.7000000476837158
+    }
+  }
+}

@@ -1,8 +1,10 @@
 import { SPLICE_HEAL_HP } from '../combat/combat-config';
 import { SPLICE_DEFS, type SpliceId } from '../combat/roguelike';
-import { DEMO_SECTORS, type SectorId } from '../record/sector';
+import type { SectorId } from '../record/sector';
+import { MODEL_STYLE, PICKER_STYLE } from '../tuning';
 import type { Rect } from './battle-view';
 import type { Layout } from './layout';
+import { LINE_WIDTHS, PALETTE } from './palette';
 
 export const SECTOR_TAG_TEXT: Record<SectorId, string> = {
   move: '行进',
@@ -11,54 +13,80 @@ export const SECTOR_TAG_TEXT: Record<SectorId, string> = {
   discharge: '散热',
 };
 
-const CARD_GAP = 12;
-const SIDE_MARGIN = 16;
-const TITLE_BLOCK_H = 64;
-const ROW_MIN_W = 720;
-const ROW_CARD_MAX_W = 340;
-const ROW_CARD_MAX_H = 240;
-const COLUMN_CARD_MAX_H = 190;
-const CARD_PAD = 14;
-const NO_LINE_START = '，。、；：！？）%';
-
-function sectorColor(id: SectorId): string {
-  return DEMO_SECTORS.find((sec) => sec.id === id)?.color ?? '#888888';
+export interface DraftPickerLayout {
+  headerRect: Rect;
+  cards: Rect[];
 }
 
+const NO_LINE_START = '，。、；：！？）%';
+
 export function computeDraftCardRects(layout: Layout, count: number): Rect[] {
-  if (count <= 0) return [];
+  return computeDraftPickerLayout(layout, count).cards;
+}
+
+export function computeDraftPickerLayout(
+  layout: Layout,
+  count: number,
+): DraftPickerLayout {
   const { W, H } = layout;
-  const rects: Rect[] = [];
+  const gap = PICKER_STYLE.cardGapPx;
+  const side = PICKER_STYLE.sideMarginPx;
+  const titleH = PICKER_STYLE.titleBlockHeightPx;
+  if (count <= 0) {
+    return {
+      headerRect: { x: side, y: 0, w: Math.max(0, W - 2 * side), h: 0 },
+      cards: [],
+    };
+  }
 
-  if (W >= ROW_MIN_W) {
+  const cards: Rect[] = [];
+  let headerTop: number;
+  if (W >= PICKER_STYLE.rowMinWidthPx) {
     const cardW = Math.min(
-      ROW_CARD_MAX_W,
-      Math.floor((W - 2 * SIDE_MARGIN - (count - 1) * CARD_GAP) / count),
+      PICKER_STYLE.rowCardMaxWidthPx,
+      Math.floor((W - 2 * side - (count - 1) * gap) / count),
     );
-    const cardH = Math.min(ROW_CARD_MAX_H, H - TITLE_BLOCK_H - 2 * SIDE_MARGIN - 48);
-    const totalW = count * cardW + (count - 1) * CARD_GAP;
+    const cardH = Math.min(
+      PICKER_STYLE.rowCardMaxHeightPx,
+      H - titleH - 2 * side - 48,
+    );
+    const totalW = count * cardW + (count - 1) * gap;
     const left = Math.round((W - totalW) / 2);
-    const top = Math.round((H - (TITLE_BLOCK_H + cardH)) / 2) + TITLE_BLOCK_H;
+    const blockTop = Math.round((H - (titleH + cardH)) / 2);
+    headerTop = Math.max(76, blockTop);
+    const top = headerTop + titleH;
     for (let i = 0; i < count; i++) {
-      rects.push({ x: left + i * (cardW + CARD_GAP), y: top, w: cardW, h: cardH });
+      cards.push({ x: left + i * (cardW + gap), y: top, w: cardW, h: cardH });
     }
-    return rects;
+  } else {
+    const cardW = W - 2 * side;
+    const availH = H - titleH - 2 * side - 48 - (count - 1) * gap;
+    const cardH = Math.min(
+      PICKER_STYLE.columnCardMaxHeightPx,
+      Math.floor(availH / count),
+    );
+    const totalH = titleH + count * cardH + (count - 1) * gap;
+    headerTop = Math.max(76, Math.round((H - totalH) / 2));
+    const top = headerTop + titleH;
+    for (let i = 0; i < count; i++) {
+      cards.push({
+        x: side,
+        y: top + i * (cardH + gap),
+        w: cardW,
+        h: cardH,
+      });
+    }
   }
 
-  const cardW = W - 2 * SIDE_MARGIN;
-  const availH = H - TITLE_BLOCK_H - 2 * SIDE_MARGIN - 48 - (count - 1) * CARD_GAP;
-  const cardH = Math.min(COLUMN_CARD_MAX_H, Math.floor(availH / count));
-  const totalH = TITLE_BLOCK_H + count * cardH + (count - 1) * CARD_GAP;
-  const top = Math.round((H - totalH) / 2) + TITLE_BLOCK_H;
-  for (let i = 0; i < count; i++) {
-    rects.push({
-      x: SIDE_MARGIN,
-      y: top + i * (cardH + CARD_GAP),
-      w: cardW,
-      h: cardH,
-    });
-  }
-  return rects;
+  return {
+    headerRect: {
+      x: side,
+      y: headerTop,
+      w: Math.max(0, W - 2 * side),
+      h: titleH - 6,
+    },
+    cards,
+  };
 }
 
 export function hitTestDraftCard(
@@ -107,11 +135,11 @@ function fitTitle(
 ): void {
   let size = baseSize;
   while (size > 10) {
-    ctx.font = `bold ${size}px sans-serif`;
+    ctx.font = `bold ${size}px ${MODEL_STYLE.hudFontFamily}`;
     if (ctx.measureText(text).width <= maxWidth) return;
     size -= 1;
   }
-  ctx.font = `bold ${size}px sans-serif`;
+  ctx.font = `bold ${size}px ${MODEL_STYLE.hudFontFamily}`;
 }
 
 function drawCard(
@@ -120,50 +148,77 @@ function drawCard(
   spliceId: SpliceId,
 ): void {
   const def = SPLICE_DEFS[spliceId];
-  const color = sectorColor(def.sector);
-  const innerW = rect.w - 2 * CARD_PAD;
+  const color = PALETTE.sectors[def.sector];
+  const pad = PICKER_STYLE.cardPadPx;
+  const innerW = rect.w - 2 * pad;
+  const accentH = PICKER_STYLE.accentBarHeightPx;
 
-  ctx.fillStyle = '#1c1c24';
+  ctx.fillStyle = PALETTE.picker.cardBg;
   ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 2;
-  ctx.strokeRect(rect.x + 1, rect.y + 1, rect.w - 2, rect.h - 2);
+
+  ctx.fillStyle = color;
+  ctx.fillRect(rect.x, rect.y, rect.w, accentH);
+
+  ctx.strokeStyle = PALETTE.picker.cardInnerRule;
+  ctx.lineWidth = LINE_WIDTHS.thin;
+  const inset = PICKER_STYLE.cardInnerInsetPx;
+  ctx.strokeRect(
+    rect.x + inset,
+    rect.y + accentH + inset - 1,
+    rect.w - inset * 2,
+    rect.h - accentH - inset * 2 + 1,
+  );
+
+  ctx.strokeStyle = PALETTE.picker.cardBorder;
+  ctx.lineWidth = PICKER_STYLE.cardBorderWidthPx;
+  ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
 
   const tagText = `${SECTOR_TAG_TEXT[def.sector]}扇区`;
-  ctx.font = 'bold 13px sans-serif';
+  ctx.font = `bold ${PICKER_STYLE.tagFontPx}px ${MODEL_STYLE.hudFontFamily}`;
   const tagW = Math.ceil(ctx.measureText(tagText).width) + 16;
-  const tagH = 22;
-  const tagX = rect.x + CARD_PAD;
-  const tagY = rect.y + CARD_PAD;
+  const tagH = PICKER_STYLE.tagHeightPx;
+  const tagX = rect.x + pad;
+  const tagY = rect.y + pad + accentH - 2;
   ctx.fillStyle = color;
   ctx.fillRect(tagX, tagY, tagW, tagH);
-  ctx.fillStyle = '#0b0b0f';
+  ctx.strokeStyle = PALETTE.picker.cardBorder;
+  ctx.lineWidth = LINE_WIDTHS.barOutline;
+  ctx.strokeRect(tagX, tagY, tagW, tagH);
+  ctx.fillStyle = PALETTE.picker.tagText;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText(tagText, tagX + 8, tagY + tagH / 2 + 1);
+  ctx.fillText(tagText, tagX + 8, tagY + tagH / 2 + 0.5);
 
   const nameY = tagY + tagH + 10;
-  ctx.fillStyle = '#ffffff';
-  fitTitle(ctx, def.name, 24, innerW);
+  ctx.fillStyle = PALETTE.picker.titleText;
+  fitTitle(ctx, def.name, PICKER_STYLE.titleFontPx, innerW);
   ctx.textBaseline = 'top';
-  ctx.fillText(def.name, rect.x + CARD_PAD, nameY);
+  ctx.fillText(def.name, rect.x + pad, nameY);
 
-  const bodyTop = nameY + 36;
-  const bodyH = rect.y + rect.h - CARD_PAD - bodyTop;
-  let size = 17;
+  const ruleY = nameY + 30;
+  ctx.strokeStyle = PALETTE.picker.cardInnerRule;
+  ctx.lineWidth = LINE_WIDTHS.thin;
+  ctx.beginPath();
+  ctx.moveTo(rect.x + pad, ruleY);
+  ctx.lineTo(rect.x + rect.w - pad, ruleY);
+  ctx.stroke();
+
+  const bodyTop = ruleY + 8;
+  const bodyH = rect.y + rect.h - pad - bodyTop;
+  let size = PICKER_STYLE.bodyFontMaxPx;
   let lines: string[] = [];
   let lineH = 0;
-  while (size >= 11) {
-    ctx.font = `${size}px sans-serif`;
+  while (size >= PICKER_STYLE.bodyFontMinPx) {
+    ctx.font = `${size}px ${MODEL_STYLE.hudFontFamily}`;
     lines = wrapText(ctx, def.effectText, innerW);
     lineH = Math.round(size * 1.45);
     if (lines.length * lineH <= bodyH) break;
     size -= 1;
   }
-  ctx.fillStyle = '#d4d4d8';
+  ctx.fillStyle = PALETTE.picker.bodyText;
   ctx.textBaseline = 'top';
   for (let i = 0; i < lines.length; i++) {
-    ctx.fillText(lines[i], rect.x + CARD_PAD, bodyTop + i * lineH);
+    ctx.fillText(lines[i], rect.x + pad, bodyTop + i * lineH);
   }
 }
 
@@ -173,21 +228,26 @@ export function drawSplicePicker(
   choices: readonly SpliceId[],
 ): void {
   const { W, H } = layout;
-  const rects = computeDraftCardRects(layout, choices.length);
+  const { headerRect, cards } = computeDraftPickerLayout(layout, choices.length);
 
   ctx.save();
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.78)';
+  ctx.fillStyle = PALETTE.picker.overlayBg;
   ctx.fillRect(0, 0, W, H);
 
-  if (rects.length > 0) {
-    const titleBottom = rects[0].y - 14;
+  if (cards.length > 0) {
+    const titleBottom = headerRect.y + headerRect.h - 4;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
-    ctx.fillStyle = '#fbbf24';
-    fitTitle(ctx, '选择一张黑胶采样贴片', 26, W - 2 * SIDE_MARGIN);
+    ctx.fillStyle = PALETTE.picker.headerTitle;
+    fitTitle(
+      ctx,
+      '选择一张黑胶采样贴片',
+      PICKER_STYLE.headerTitleFontPx,
+      headerRect.w,
+    );
     ctx.fillText('选择一张黑胶采样贴片', W / 2, titleBottom - 24);
-    ctx.fillStyle = '#a1a1aa';
-    ctx.font = '14px sans-serif';
+    ctx.fillStyle = PALETTE.picker.headerSubtitle;
+    ctx.font = `${PICKER_STYLE.headerSubtitleFontPx}px ${MODEL_STYLE.hudFontFamily}`;
     ctx.fillText(
       `点一张卡片装备，回复 ${SPLICE_HEAL_HP} 点生命`,
       W / 2,
@@ -195,8 +255,8 @@ export function drawSplicePicker(
     );
   }
 
-  for (let i = 0; i < rects.length; i++) {
-    drawCard(ctx, rects[i], choices[i]);
+  for (let i = 0; i < cards.length; i++) {
+    drawCard(ctx, cards[i], choices[i]);
   }
   ctx.restore();
 }

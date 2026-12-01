@@ -1,11 +1,11 @@
 import type { BattleOutcome } from '../combat/enemy';
 import { SPLICE_DEFS, type SpliceId } from '../combat/roguelike';
 import { ATTRIBUTION } from '../config';
-import { getSectorSpec } from '../record/sector';
 import { formatElapsed, type RunStats } from '../run-stats';
-import { END_MODAL, HUD_BADGE } from '../tuning';
+import { END_MODAL, HUD_BADGE, MODEL_STYLE } from '../tuning';
 import { fitBattleFont, type Rect } from './battle-view';
 import type { Layout } from './layout';
+import { LINE_WIDTHS, PALETTE } from './palette';
 
 export const SPLICE_SHORT_NAME: Record<SpliceId, string> = {
   double_edge_saw: '双刃',
@@ -157,35 +157,43 @@ export function drawSpliceBadges(
     const id = equipped[i];
     const r = rects[i];
     const ready = id === 'recoil_spring_boots' && dodgeCritReady;
-    const color = getSectorSpec(SPLICE_DEFS[id].sector).color;
+    const color = PALETTE.sectors[SPLICE_DEFS[id].sector];
 
     ctx.save();
-    if (ready) {
-      const pulse = 0.5 + 0.5 * Math.sin(nowMs / HUD_BADGE.glowPulseMs);
-      ctx.shadowColor = HUD_BADGE.readyBorderColor;
-      ctx.shadowBlur = HUD_BADGE.glowBlurPx * (0.6 + 0.4 * pulse);
-    }
     ctx.fillStyle = color;
     ctx.fillRect(r.x, r.y, r.w, r.h);
-    ctx.restore();
 
     if (ready) {
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+      const pulse = 0.5 + 0.5 * Math.sin(nowMs / HUD_BADGE.glowPulseMs);
+      ctx.globalAlpha =
+        HUD_BADGE.readyPulseAlphaMin +
+        (HUD_BADGE.readyPulseAlphaMax - HUD_BADGE.readyPulseAlphaMin) * pulse;
+      ctx.fillStyle = PALETTE.hud.badgeReadyOverlay;
       ctx.fillRect(r.x, r.y, r.w, r.h);
+      ctx.globalAlpha = 1;
     }
 
-    ctx.save();
-    ctx.strokeStyle = ready ? HUD_BADGE.readyBorderColor : 'rgba(255, 255, 255, 0.35)';
-    ctx.lineWidth = ready ? 2 : 1;
-    ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+    ctx.strokeStyle = PALETTE.hud.badgeInnerBorder;
+    ctx.lineWidth = LINE_WIDTHS.thin;
+    ctx.strokeRect(r.x + 2, r.y + 2, r.w - 4, r.h - 4);
+
+    ctx.strokeStyle = ready ? PALETTE.hud.badgeReadyBorder : PALETTE.hud.badgeBorder;
+    ctx.lineWidth = ready ? HUD_BADGE.readyBorderWidthPx : HUD_BADGE.borderWidthPx;
+    ctx.strokeRect(r.x, r.y, r.w, r.h);
+
+    if (ready) {
+      ctx.strokeStyle = PALETTE.ink;
+      ctx.lineWidth = LINE_WIDTHS.thin;
+      ctx.strokeRect(r.x - 1.5, r.y - 1.5, r.w + 3, r.h + 3);
+    }
 
     const label = SPLICE_SHORT_NAME[id];
     fitBattleFont(ctx, label, HUD_BADGE.fontPx, r.w - 8, true);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#09090b';
+    ctx.fillStyle = PALETTE.hud.badgeTextShadow;
     ctx.fillText(label, r.x + r.w / 2 + 1, r.y + r.h / 2 + 1);
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = PALETTE.hud.badgeText;
     ctx.fillText(label, r.x + r.w / 2, r.y + r.h / 2);
     ctx.restore();
   }
@@ -226,23 +234,40 @@ export function drawEndModal(
   const m = END_MODAL;
   const g = computeEndModalLayout(layout);
   const { modal, restartBtn } = g;
-  const accent = view.outcome === 'victory' ? m.victoryColor : m.defeatColor;
+  const accent =
+    view.outcome === 'victory'
+      ? PALETTE.modal.victoryAccent
+      : PALETTE.modal.defeatAccent;
   const fontPx = (v: number): number => Math.max(10, Math.round(v * g.scale));
 
   ctx.save();
-  ctx.fillStyle = `rgba(0, 0, 0, ${m.backdropAlpha})`;
+  ctx.fillStyle = PALETTE.modal.backdrop;
   ctx.fillRect(0, 0, layout.W, layout.H);
 
-  ctx.fillStyle = m.panelColor;
+  ctx.fillStyle = PALETTE.modal.panelBg;
   ctx.fillRect(modal.x, modal.y, modal.w, modal.h);
-  ctx.strokeStyle = accent;
-  ctx.lineWidth = 2;
-  ctx.strokeRect(modal.x + 1, modal.y + 1, modal.w - 2, modal.h - 2);
+
+  const inset = Math.max(3, Math.round(m.innerFrameInsetPx * g.scale));
+  ctx.strokeStyle = PALETTE.modal.panelInnerBorder;
+  ctx.lineWidth = LINE_WIDTHS.thin;
+  ctx.strokeRect(
+    modal.x + inset,
+    modal.y + inset,
+    modal.w - 2 * inset,
+    modal.h - 2 * inset,
+  );
+
+  ctx.strokeStyle = PALETTE.modal.panelBorder;
+  ctx.lineWidth = m.panelBorderWidthPx;
+  ctx.strokeRect(modal.x, modal.y, modal.w, modal.h);
+
+  ctx.fillStyle = accent;
+  ctx.fillRect(modal.x, modal.y, modal.w, Math.max(4, Math.round(6 * g.scale)));
 
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'center';
   ctx.fillStyle = accent;
-  ctx.font = `bold ${fontPx(m.titleFontPx)}px sans-serif`;
+  ctx.font = `bold ${fontPx(m.titleFontPx)}px ${MODEL_STYLE.hudFontFamily}`;
   ctx.fillText(
     view.outcome === 'victory' ? '胜利' : '战败',
     modal.x + modal.w / 2,
@@ -250,21 +275,32 @@ export function drawEndModal(
   );
 
   const rows = endModalRows(view);
-  ctx.font = `${fontPx(m.rowFontPx)}px sans-serif`;
+  ctx.font = `${fontPx(m.rowFontPx)}px ${MODEL_STYLE.hudFontFamily}`;
   for (let i = 0; i < rows.length; i++) {
     const y = g.rowYs[i];
+    if (i > 0) {
+      const divY = Math.round((g.rowYs[i - 1] + y) / 2);
+      ctx.strokeStyle = PALETTE.modal.rowDivider;
+      ctx.lineWidth = LINE_WIDTHS.thin;
+      ctx.beginPath();
+      ctx.moveTo(g.contentX, divY);
+      ctx.lineTo(g.contentX + g.contentW, divY);
+      ctx.stroke();
+    }
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#a1a1aa';
+    ctx.fillStyle = PALETTE.modal.rowLabel;
     ctx.fillText(rows[i][0], g.contentX, y);
     ctx.textAlign = 'right';
-    ctx.fillStyle = '#ffffff';
+    ctx.font = `bold ${fontPx(m.rowFontPx)}px ${MODEL_STYLE.hudFontFamily}`;
+    ctx.fillStyle = PALETTE.modal.rowValue;
     ctx.fillText(rows[i][1], g.contentX + g.contentW, y);
+    ctx.font = `${fontPx(m.rowFontPx)}px ${MODEL_STYLE.hudFontFamily}`;
   }
 
-  ctx.font = `${fontPx(m.creditFontPx)}px sans-serif`;
+  ctx.font = `${fontPx(m.creditFontPx)}px ${MODEL_STYLE.hudFontFamily}`;
   const lines = wrapWords(ctx, ATTRIBUTION, g.contentW, g.creditLines);
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#a3a3a3';
+  ctx.fillStyle = PALETTE.modal.creditText;
   for (let i = 0; i < lines.length; i++) {
     ctx.fillText(
       lines[i],
@@ -273,13 +309,19 @@ export function drawEndModal(
     );
   }
 
-  ctx.fillStyle = view.restartUnlocked ? '#22c55e' : '#3f3f46';
+  ctx.fillStyle = view.restartUnlocked
+    ? PALETTE.modal.btnUnlockedBg
+    : PALETTE.modal.btnLockedBg;
   ctx.fillRect(restartBtn.x, restartBtn.y, restartBtn.w, restartBtn.h);
-  ctx.strokeStyle = view.restartUnlocked ? '#bbf7d0' : '#52525b';
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = view.restartUnlocked
+    ? PALETTE.modal.btnUnlockedBorder
+    : PALETTE.modal.btnLockedBorder;
+  ctx.lineWidth = m.buttonBorderWidthPx;
   ctx.strokeRect(restartBtn.x, restartBtn.y, restartBtn.w, restartBtn.h);
-  ctx.fillStyle = view.restartUnlocked ? '#052e16' : '#a1a1aa';
-  ctx.font = `bold ${fontPx(m.buttonFontPx)}px sans-serif`;
+  ctx.fillStyle = view.restartUnlocked
+    ? PALETTE.modal.btnUnlockedText
+    : PALETTE.modal.btnLockedText;
+  ctx.font = `bold ${fontPx(m.buttonFontPx)}px ${MODEL_STYLE.hudFontFamily}`;
   ctx.textAlign = 'center';
   ctx.fillText(
     '重开',

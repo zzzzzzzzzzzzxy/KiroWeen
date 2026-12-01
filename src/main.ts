@@ -47,6 +47,17 @@ import { LatencyMeter } from './debug/latency';
 import { attachTurntableInput } from './input/turntable-input';
 import { sectorIdOfFrame, type SectorId } from './record/sector';
 import {
+  backdropSnapshot,
+  computeWaveBannerState,
+  type BackdropSnapshot,
+  type WaveBannerSnapshot,
+  type WaveBannerView,
+} from './render/backdrop';
+import {
+  computeEnemyOverheadLayout,
+  computeEnemyTopY,
+} from './render/battle-view';
+import {
   computeEndModalLayout,
   computeSpliceBadgeRects,
   isRestartPress,
@@ -75,7 +86,7 @@ import {
   createRunStats,
   recordFeedback,
 } from './run-stats';
-import { SHAKE_MS, STUMP_FLASH_MS, VFX_SEED } from './tuning';
+import { SHAKE_MS, STUMP_FLASH_MS, VFX_SEED, WAVE_BANNER } from './tuning';
 
 type RunPhase = 'playing' | 'drafting' | 'victory' | 'defeat';
 type GrabSource = 'none' | 'pointer' | 'wheel';
@@ -162,11 +173,14 @@ interface NjDebugSnapshot {
     cy: number;
     R: number;
   };
+  backdrop: BackdropSnapshot;
+  waveBanner: WaveBannerSnapshot;
   uiRects: {
     muteBtn: Rect;
     hudWave: Rect;
     hudHp: Rect;
     hudSplices: Rect[];
+    nameplate: Rect | null;
     draftCards: Rect[];
     endModal: Rect | null;
     restartBtn: Rect | null;
@@ -231,6 +245,7 @@ let lastFrameMs = 0;
 let resultSinceMs: number | null = null;
 let stumpFlashUntilMs = 0;
 let shakeUntilMs = 0;
+let waveBannerStartMs = performance.now();
 let modifiers = computeModifiers(battle.equipped);
 let lastDodgeCritReady = false;
 
@@ -326,6 +341,20 @@ function endModalView(nowMs: number): EndModalView | undefined {
   };
 }
 
+function currentWaveBannerView(nowMs: number): WaveBannerView | undefined {
+  if (runPhase !== 'playing') return undefined;
+  const startedAtMs =
+    nowMs < waveBannerStartMs && waveBannerStartMs - nowMs <= 50
+      ? nowMs
+      : waveBannerStartMs;
+  return {
+    wave: battle.wave,
+    enemyName: battle.enemy.name,
+    startedAtMs,
+    durationMs: WAVE_BANNER.durationMs,
+  };
+}
+
 function restartRun(): void {
   state = createGameState(layout);
   battle = newBattle();
@@ -339,6 +368,7 @@ function restartRun(): void {
   grabSource = 'none';
   stumpFlashUntilMs = 0;
   shakeUntilMs = 0;
+  waveBannerStartMs = performance.now();
   lastDodgeCritReady = false;
   audio.release();
   audio.duck(false);
@@ -372,6 +402,7 @@ function pickDraftCard(x: number, y: number): boolean {
   chooseSplice(battle, battle.draftChoices[index]);
   modifiers = computeModifiers(battle.equipped);
   runPhase = 'playing';
+  waveBannerStartMs = performance.now();
   vfx.setEmitting(true);
   lastDodgeCritReady = battle.dodgeCritReady;
   return true;
@@ -649,6 +680,14 @@ if (isDebug && latency) {
           cy: layout.disc.cy,
           R: layout.disc.R,
         },
+        backdrop: backdropSnapshot(battle.wave, layout),
+        waveBanner: computeWaveBannerState(
+          layout,
+          currentWaveBannerView(nowPerf),
+          nowPerf,
+          battle.wave,
+          battle.enemy.name,
+        ),
         uiRects: {
           muteBtn: topRects.muteBtn,
           hudWave: topRects.hudWave,
@@ -657,6 +696,15 @@ if (isDebug && latency) {
             topRects.hudWave,
             battle.equipped,
           ),
+          nameplate:
+            runPhase === 'playing'
+              ? computeEnemyOverheadLayout(
+                  layout,
+                  battle.enemy,
+                  battle.enemy.x,
+                  computeEnemyTopY(layout, battle.enemy),
+                ).nameplate
+              : null,
           draftCards:
             runPhase === 'drafting'
               ? computeDraftCardRects(layout, battle.draftChoices.length)
@@ -854,6 +902,7 @@ function frame(now: number): void {
       dodgeCritReady: battle.dodgeCritReady,
     },
     endModal: endModalView(now),
+    waveBanner: currentWaveBannerView(now),
   };
 
   if (latency) {

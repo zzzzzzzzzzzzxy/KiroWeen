@@ -104,6 +104,20 @@ describe('end modal layout', () => {
       expect(overlaps(g.modal, top.muteBtn)).toBe(false);
     });
 
+    if (w !== 667) {
+      it(`${name}: modal avoids top HUD Wave, HP and splice badges`, () => {
+        const badges = computeSpliceBadgeRects(top.hudWave, [
+          SPLICE_IDS[0],
+          SPLICE_IDS[1],
+        ]);
+        expect(overlaps(g.modal, top.hudWave)).toBe(false);
+        expect(overlaps(g.modal, top.hudHp)).toBe(false);
+        for (const badge of badges) {
+          expect(overlaps(g.modal, badge)).toBe(false);
+        }
+      });
+    }
+
     it(`${name}: restart button is inside the modal and at least 100x36`, () => {
       expect(inside(g.restartBtn, g.modal)).toBe(true);
       expect(g.restartBtn.w).toBeGreaterThanOrEqual(100);

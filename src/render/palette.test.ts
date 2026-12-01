@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import type { EnemyId } from '../combat/enemy';
 import type { SectorId } from '../record/sector';
 import { MODEL_STYLE } from '../tuning';
+import backdropRaw from './backdrop.ts?raw';
 import battleViewRaw from './battle-view.ts?raw';
+import combatHudRaw from './combat-hud.ts?raw';
 import {
   colorDeltaE76,
   colorDistanceRgb,
@@ -12,6 +14,8 @@ import {
   PALETTE,
 } from './palette';
 import rendererRaw from './renderer.ts?raw';
+import splicePickerRaw from './splice-picker.ts?raw';
+import turntableViewRaw from './turntable-view.ts?raw';
 import zombieFramesRaw from './zombie-frames.ts?raw';
 
 describe('palette: sector colors', () => {
@@ -57,9 +61,13 @@ describe('palette: foreground contrast against G-54 background', () => {
 
 describe('palette: styling centralization', () => {
   const guardedFiles: Record<string, string> = {
+    'backdrop.ts': backdropRaw,
     'battle-view.ts': battleViewRaw,
-    'zombie-frames.ts': zombieFramesRaw,
+    'combat-hud.ts': combatHudRaw,
     'renderer.ts': rendererRaw,
+    'splice-picker.ts': splicePickerRaw,
+    'turntable-view.ts': turntableViewRaw,
+    'zombie-frames.ts': zombieFramesRaw,
   };
 
   it('removes hex color literals and shadowBlur from guarded render files', () => {
@@ -68,6 +76,28 @@ describe('palette: styling centralization', () => {
       expect(source, name).not.toContain("'#");
       expect(source, name).not.toContain('"#');
       expect(source, name).not.toContain('shadowBlur');
+    }
+  });
+
+  it('uses PALETTE.sectors instead of sector.ts color in UI and turntable views', () => {
+    for (const [name, source] of Object.entries({
+      'turntable-view.ts': turntableViewRaw,
+      'combat-hud.ts': combatHudRaw,
+      'splice-picker.ts': splicePickerRaw,
+    })) {
+      expect(source, name).toContain('PALETTE.sectors');
+      expect(source, name).not.toContain('.color');
+    }
+  });
+
+  it('uses serif hudFontFamily instead of sans-serif in styled UI views', () => {
+    for (const [name, source] of Object.entries({
+      'combat-hud.ts': combatHudRaw,
+      'splice-picker.ts': splicePickerRaw,
+      'turntable-view.ts': turntableViewRaw,
+    })) {
+      expect(source, name).toContain('MODEL_STYLE.hudFontFamily');
+      expect(source, name).not.toContain('sans-serif');
     }
   });
 

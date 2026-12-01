@@ -3,6 +3,11 @@ import type { GameState } from '../core/game-state';
 import { sectorIdOfFrame, type SectorId } from '../record/sector';
 import { MODEL_STYLE } from '../tuning';
 import {
+  drawBackdrop,
+  drawWaveBanner,
+  type WaveBannerView,
+} from './backdrop';
+import {
   drawChannelHealAura,
   drawEnemyOverheadHud,
   drawEnemySilhouette,
@@ -44,6 +49,7 @@ export interface Stage1RenderState {
   draftChoices?: readonly SpliceId[];
   vfx?: Vfx;
   endModal?: EndModalView;
+  waveBanner?: WaveBannerView;
 }
 
 export function vfxAnchors(
@@ -120,25 +126,9 @@ export function drawBattlefield(
   zombieFlags?: { isParrying: boolean; burnoutActive: boolean; nowMs: number },
   battle?: BattleRenderView,
 ): VfxPoint {
-  const { W, bfH, groundY, Hz, stump } = layout;
+  const { groundY, Hz, stump } = layout;
 
-  const sky = ctx.createLinearGradient(0, 0, 0, groundY);
-  sky.addColorStop(0, PALETTE.battlefield.skyTop);
-  sky.addColorStop(1, PALETTE.battlefield.skyBottom);
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, W, groundY);
-
-  ctx.fillStyle = PALETTE.battlefield.ground;
-  ctx.fillRect(0, groundY, W, bfH - groundY);
-
-  ctx.save();
-  ctx.strokeStyle = PALETTE.battlefield.groundLine;
-  ctx.lineWidth = LINE_WIDTHS.outline;
-  ctx.beginPath();
-  ctx.moveTo(0, groundY);
-  ctx.lineTo(W, groundY);
-  ctx.stroke();
-  ctx.restore();
+  drawBackdrop(ctx, layout, battle?.wave ?? 1);
 
   const pulse = updateBattleVisualPulse(battle, zombieFlags?.nowMs ?? 0);
   const enemy = battle?.enemy;
@@ -218,6 +208,10 @@ export function draw(
   drawTurntable(ctx, layout, state.theta, turntableView);
 
   renderState.vfx?.draw(ctx, enemyTop);
+
+  if (renderState.waveBanner && !pickerChoices && !renderState.endModal) {
+    drawWaveBanner(ctx, layout, renderState.waveBanner, now);
+  }
 
   if (pickerChoices) {
     drawSplicePicker(ctx, layout, pickerChoices);

@@ -1391,6 +1391,117 @@ export function drawEnemySilhouette(
   return topY;
 }
 
+export interface EnemyOverheadLayout {
+  nameplate: Rect;
+  phaseBadge: Rect;
+  hpBar: Rect;
+  shieldBar: Rect | null;
+  windupBar: Rect | null;
+}
+
+export function computeEnemyTopY(
+  layout: Layout,
+  enemy: Pick<EnemyState, 'id' | 'phase'>,
+): number {
+  const { W, groundY, Hz } = layout;
+  const u = Math.min(Hz, 0.55 * W);
+  let baseTopY: number;
+  if (enemy.id === 'penitent') {
+    baseTopY = groundY - 0.84 * u;
+  } else if (enemy.id === 'shield_knight') {
+    baseTopY = groundY - 0.90 * u;
+  } else {
+    baseTopY = groundY - 1.03 * u;
+  }
+  if (enemy.phase === 'stunned') {
+    const starR = Math.max(4.5, MODEL_STYLE.stunStarSizeRatio * u);
+    return (
+      baseTopY -
+      MODEL_STYLE.stunOrbitYOffsetRatio * u -
+      MODEL_STYLE.stunOrbitRyRatio * u -
+      starR
+    );
+  }
+  return baseTopY;
+}
+
+export function computeEnemyOverheadLayout(
+  layout: Layout,
+  enemy: Pick<EnemyState, 'name' | 'phase' | 'phaseDurationMs' | 'shield' | 'maxShield'>,
+  centerX: number,
+  topY: number,
+): EnemyOverheadLayout {
+  const { W, bfH, Hz } = layout;
+  const u = Math.min(Hz, 0.55 * W);
+  const barW = clamp(Math.round(0.46 * u), 84, 130);
+  const barX = clamp(Math.round(centerX - barW / 2), 6, W - barW - 6);
+
+  const nameChars = Array.from(enemy.name).length;
+  const nameplateW = Math.min(
+    W - 8,
+    Math.max(barW, nameChars * MODEL_STYLE.nameplateFontPx + MODEL_STYLE.nameplatePadXPx),
+  );
+  const nameplateX = clamp(Math.round(centerX - nameplateW / 2), 4, W - nameplateW - 4);
+  const phaseW = nameplateW;
+  const phaseX = nameplateX;
+
+  const hasWindup =
+    (enemy.phase === 'windup_melee' || enemy.phase === 'windup_aoe') &&
+    enemy.phaseDurationMs > 0;
+  const hasShield = enemy.maxShield > 0 || enemy.shield > 0;
+
+  const windupH = 9;
+  const shieldH = 8;
+  const hpH = 12;
+  const phaseH = MODEL_STYLE.phaseBadgeHeightPx;
+  const nameplateH = MODEL_STYLE.nameplateHeightPx;
+  const gap = MODEL_STYLE.overheadGapPx;
+  const stackGap = MODEL_STYLE.overheadStackGapPx;
+
+  let stackH = nameplateH + stackGap + phaseH + gap + hpH;
+  if (hasShield) stackH += shieldH + gap;
+  if (hasWindup) stackH += windupH + gap;
+
+  const spliceSafeX = 160;
+  const preferredMinTop = nameplateX <= spliceSafeX ? 72 : 52;
+  const maxCursorY = Math.max(stackH + 4, bfH - 4);
+  const minCursorY = Math.min(maxCursorY, preferredMinTop + stackH);
+  let cursorY = clamp(Math.round(topY - 6), minCursorY, maxCursorY);
+
+  let windupBar: Rect | null = null;
+  if (hasWindup) {
+    const y = cursorY - windupH;
+    windupBar = { x: barX, y, w: barW, h: windupH };
+    cursorY = y - gap;
+  }
+
+  let shieldBar: Rect | null = null;
+  if (hasShield) {
+    const y = cursorY - shieldH;
+    shieldBar = { x: barX, y, w: barW, h: shieldH };
+    cursorY = y - gap;
+  }
+
+  const hpY = cursorY - hpH;
+  const hpBar: Rect = { x: barX, y: hpY, w: barW, h: hpH };
+  cursorY = hpY - gap;
+
+  const phaseY = cursorY - phaseH;
+  const phaseBadge: Rect = { x: phaseX, y: phaseY, w: phaseW, h: phaseH };
+  cursorY = phaseY - stackGap;
+
+  const nameplateY = cursorY - nameplateH;
+  const nameplate: Rect = { x: nameplateX, y: nameplateY, w: nameplateW, h: nameplateH };
+
+  return {
+    nameplate,
+    phaseBadge,
+    hpBar,
+    shieldBar,
+    windupBar,
+  };
+}
+
 const PHASE_LABEL_CN: Record<EnemyPhase, string> = {
   approaching: '逼近',
   idle_ready: '待命',
@@ -1408,76 +1519,53 @@ export function drawEnemyOverheadHud(
   centerX: number,
   topY: number,
 ): void {
-  const { W, Hz } = layout;
-  const u = Math.min(Hz, 0.55 * W);
-  const barW = clamp(Math.round(0.46 * u), 84, 130);
-  const barX = clamp(Math.round(centerX - barW / 2), 6, W - barW - 6);
-  const textX = clamp(Math.round(centerX), 54, W - 54);
-
-  const hasWindup =
-    (enemy.phase === 'windup_melee' || enemy.phase === 'windup_aoe') &&
-    enemy.phaseDurationMs > 0;
-  const hasShield = enemy.maxShield > 0 || enemy.shield > 0;
-
-  let stackH = 11 + 4 + 28;
-  if (hasShield) stackH += 8 + 4;
-  if (hasWindup) stackH += 9 + 5;
-
-  const minTopY = 52;
-  let cursorY = Math.max(minTopY + stackH, topY - 6);
+  const rects = computeEnemyOverheadLayout(layout, enemy, centerX, topY);
+  const { nameplate, phaseBadge, hpBar, shieldBar, windupBar } = rects;
 
   ctx.save();
 
-  if (hasWindup) {
-    const h = 9;
-    const y = cursorY - h;
+  if (windupBar && enemy.phaseDurationMs > 0) {
     const ratio = clamp(enemy.phaseElapsedMs / enemy.phaseDurationMs, 0, 1);
     ctx.fillStyle = PALETTE.hud.barTrack;
-    ctx.fillRect(barX, y, barW, h);
+    ctx.fillRect(windupBar.x, windupBar.y, windupBar.w, windupBar.h);
     ctx.fillStyle =
       enemy.phase === 'windup_aoe'
         ? PALETTE.hud.windupAoeFill
         : PALETTE.hud.windupMeleeFill;
-    ctx.fillRect(barX, y, barW * ratio, h);
+    ctx.fillRect(windupBar.x, windupBar.y, windupBar.w * ratio, windupBar.h);
     ctx.strokeStyle =
       enemy.phase === 'windup_aoe'
         ? PALETTE.hud.windupAoeBorder
         : PALETTE.hud.windupMeleeBorder;
     ctx.lineWidth = LINE_WIDTHS.barOutline;
-    ctx.strokeRect(barX, y, barW, h);
-    cursorY = y - 5;
+    ctx.strokeRect(windupBar.x, windupBar.y, windupBar.w, windupBar.h);
   }
 
-  if (hasShield) {
-    const h = 8;
-    const y = cursorY - h;
+  if (shieldBar) {
     const maxS = Math.max(1, enemy.maxShield);
     const ratio = clamp(enemy.shield / maxS, 0, 1);
     ctx.fillStyle = PALETTE.hud.barTrack;
-    ctx.fillRect(barX, y, barW, h);
+    ctx.fillRect(shieldBar.x, shieldBar.y, shieldBar.w, shieldBar.h);
     if (ratio > 0) {
       ctx.fillStyle = PALETTE.hud.shieldFill;
-      ctx.fillRect(barX, y, barW * ratio, h);
+      ctx.fillRect(shieldBar.x, shieldBar.y, shieldBar.w * ratio, shieldBar.h);
     }
     ctx.strokeStyle =
       enemy.shield > 0 ? PALETTE.hud.barBorder : PALETTE.hud.shieldBrokenBorder;
     ctx.lineWidth = LINE_WIDTHS.barOutline;
-    ctx.strokeRect(barX, y, barW, h);
-    cursorY = y - 4;
+    ctx.strokeRect(shieldBar.x, shieldBar.y, shieldBar.w, shieldBar.h);
   }
 
-  const hpH = 12;
-  const hpY = cursorY - hpH;
   const hpRatio = clamp(enemy.hp / Math.max(1, enemy.maxHp), 0, 1);
   ctx.fillStyle = PALETTE.hud.barTrack;
-  ctx.fillRect(barX, hpY, barW, hpH);
+  ctx.fillRect(hpBar.x, hpBar.y, hpBar.w, hpBar.h);
   if (hpRatio > 0) {
     ctx.fillStyle = PALETTE.hud.enemyHpFill;
-    ctx.fillRect(barX, hpY, barW * hpRatio, hpH);
+    ctx.fillRect(hpBar.x, hpBar.y, hpBar.w * hpRatio, hpBar.h);
   }
   ctx.strokeStyle = PALETTE.hud.barBorder;
   ctx.lineWidth = LINE_WIDTHS.barOutline;
-  ctx.strokeRect(barX, hpY, barW, hpH);
+  ctx.strokeRect(hpBar.x, hpBar.y, hpBar.w, hpBar.h);
 
   const hpText =
     enemy.shield > 0
@@ -1485,11 +1573,9 @@ export function drawEnemyOverheadHud(
       : `${Math.ceil(enemy.hp)}/${enemy.maxHp}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  fitBattleFont(ctx, hpText, 10, barW - 4, true);
+  fitBattleFont(ctx, hpText, 10, hpBar.w - 4, true);
   ctx.fillStyle = PALETTE.hud.hpText;
-  ctx.fillText(hpText, barX + barW / 2, hpY + hpH / 2);
-
-  cursorY = hpY - 4;
+  ctx.fillText(hpText, hpBar.x + hpBar.w / 2, hpBar.y + hpBar.h / 2);
 
   const phaseLabel =
     enemy.phase === 'channel_heal'
@@ -1498,29 +1584,46 @@ export function drawEnemyOverheadHud(
         ? `${PHASE_LABEL_CN[enemy.phase]} ×${enemy.vulnMult}`
         : PHASE_LABEL_CN[enemy.phase];
 
-  fitBattleFont(ctx, enemy.name, 12, W - 16, true);
-  const nameW = ctx.measureText(enemy.name).width;
-  fitBattleFont(ctx, phaseLabel, 11, W - 16, true);
-  const phaseW = ctx.measureText(phaseLabel).width;
-  const pillW = Math.max(barW, Math.ceil(Math.max(nameW, phaseW) + 12));
-  const pillX = clamp(Math.round(textX - pillW / 2), 4, W - pillW - 4);
-  const pillY = cursorY - 30;
-
   ctx.fillStyle = PALETTE.hud.enemyPillBg;
-  ctx.fillRect(pillX, pillY, pillW, 29);
+  ctx.fillRect(phaseBadge.x, phaseBadge.y, phaseBadge.w, phaseBadge.h);
   ctx.strokeStyle = PALETTE.hud.enemyPillBorder;
   ctx.lineWidth = LINE_WIDTHS.thin;
-  ctx.strokeRect(pillX, pillY, pillW, 29);
+  ctx.strokeRect(phaseBadge.x, phaseBadge.y, phaseBadge.w, phaseBadge.h);
 
   ctx.textAlign = 'center';
-  ctx.textBaseline = 'bottom';
-  fitBattleFont(ctx, enemy.name, 12, W - 16, true);
-  ctx.fillStyle = PALETTE.hud.enemyNameText;
-  ctx.fillText(enemy.name, textX, cursorY - 1);
-
-  fitBattleFont(ctx, phaseLabel, 11, W - 16, true);
+  ctx.textBaseline = 'middle';
+  fitBattleFont(ctx, phaseLabel, MODEL_STYLE.phaseFontPx, phaseBadge.w - 8, true);
   ctx.fillStyle = PALETTE.hud.phaseColors[enemy.phase];
-  ctx.fillText(phaseLabel, textX, cursorY - 15);
+  ctx.fillText(
+    phaseLabel,
+    phaseBadge.x + phaseBadge.w / 2,
+    phaseBadge.y + phaseBadge.h / 2 + 0.5,
+  );
+
+  const isBoss = enemy.id === 'executioner';
+  ctx.fillStyle = isBoss ? PALETTE.hud.nameplateBossBg : PALETTE.hud.nameplateBg;
+  ctx.fillRect(nameplate.x, nameplate.y, nameplate.w, nameplate.h);
+  if (isBoss) {
+    ctx.fillStyle = PALETTE.hud.nameplateBossAccent;
+    ctx.fillRect(nameplate.x, nameplate.y, 4, nameplate.h);
+  }
+  ctx.strokeStyle = PALETTE.hud.nameplateBorder;
+  ctx.lineWidth = LINE_WIDTHS.barOutline;
+  ctx.strokeRect(nameplate.x, nameplate.y, nameplate.w, nameplate.h);
+
+  fitBattleFont(
+    ctx,
+    enemy.name,
+    MODEL_STYLE.nameplateFontPx,
+    nameplate.w - (isBoss ? 12 : 8),
+    true,
+  );
+  ctx.fillStyle = PALETTE.hud.nameplateText;
+  ctx.fillText(
+    enemy.name,
+    nameplate.x + nameplate.w / 2 + (isBoss ? 1 : 0),
+    nameplate.y + nameplate.h / 2 + 0.5,
+  );
 
   ctx.restore();
 }
