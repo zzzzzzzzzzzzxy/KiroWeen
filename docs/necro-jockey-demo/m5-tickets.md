@@ -14,7 +14,7 @@
 | T1 | CI verify 拆分、分片、缓存；`run.sh` 支持共享 jar | `.github/workflows/ci.yml`、`verification/run.sh`、`scripts/verify-shards.test.ts`（新）、`.kiro/skills/verify-lock-frame/SKILL.md` 与 `.kiro/skills/verify-enemy-fsm/SKILL.md`（只加新参数说明） | 无 | 起点，与 T3 并行 |
 | T2 | 锁帧验证迁到 `applyDemoRotation`，删 `src/slice/` 与 `applyRotation`（`skill: verify`） | `verification/lockframe/LockFrame.tla`、`hits.cfg`、`moves.cfg`、`chart.cfg`、`chart.mmd`、`chart-report.md`、`chart.view.mjs`、`MAPPING.md`、`REPORT.md`、`conformance.test.ts`、`mutants/*`、`expected/*`、`verification/run.sh`（预期反例清单有变时）、`scripts/check-mutants.mjs`（补丁目标有变时）、`src/core/game-state.ts`（只删 `applyRotation` 及其独占辅助函数）、`src/core/game-state.test.ts`、`src/slice/`（整目录删除）、`.kiro/skills/verify-lock-frame/SKILL.md`、`GLOSSARY.md` | T1 推送后 | 顺序（`run.sh`、skill） |
 | T3 | 限幅后削波兜底；零注释检查扩到 `scripts/` | `src/audio/audio-engine.ts`、`src/audio/audio-engine.test.ts`、`src/audio/audio-fake.ts`、`tests/e2e/clip_m5_t3.py`（新）、`acceptance/m5-t3/`（新）、`scripts/check-terms.mjs`、`scripts/check-terms.test.ts` | 无 | 起点，与 T1 并行 |
-| T4 | 调色板，三种敌人与僵尸建模 | `src/render/palette.ts`（新）、`src/render/palette.test.ts`（新）、`src/render/battle-view.ts`、`src/render/zombie-frames.ts`、`src/render/renderer.ts`（只把颜色改为读 palette）、`src/tuning.ts`、`tests/e2e/model_m5_t4.py`（新）、`acceptance/m5-t4/`（新） | G-54 风格定稿 | 顺序链起点；与 T1～T3、T9 并行 |
+| T4 | 调色板，三种敌人与僵尸建模 | `src/render/palette.ts`（新）、`src/render/palette.test.ts`（新）、`src/render/battle-view.ts`、`src/render/zombie-frames.ts`、`src/render/renderer.ts`（只把颜色改为读 palette）、`src/tuning.ts`、`tests/e2e/model_m5_t4.py`（新）、`acceptance/m5-t4/`（新） | 无（G-54 已定） | 顺序链起点；与 T1～T3、T9 并行 |
 | T5 | 三波布景、登场横幅、敌人名牌；转盘与 UI 样式 | `src/render/backdrop.ts`（新）、`src/render/backdrop.test.ts`（新）、`src/render/renderer.ts`、`src/render/battle-view.ts`、`src/render/turntable-view.ts`、`src/render/combat-hud.ts`、`src/render/combat-hud.test.ts`、`src/render/splice-picker.ts`、`src/render/splice-picker.test.ts`、`src/render/palette.ts`、`src/tuning.ts`、`src/main.ts`（波次切换时刻与快照字段）、`GLOSSARY.md`、`tests/e2e/backdrop_m5_t5.py`（新）、`acceptance/m5-t5/`（新） | T4 推送后 | 顺序（`render/*`、`tuning.ts`） |
 | T6 | 敌人与僵尸动作姿态、标题屏、首局教学提示 | `src/render/poses.ts`（新）、`src/render/poses.test.ts`（新）、`src/tutorial.ts`（新）、`src/tutorial.test.ts`（新）、`src/render/title-view.ts`（新）、`src/render/title-view.test.ts`（新）、`src/main.ts`、`src/render/battle-view.ts`、`src/render/zombie-frames.ts`、`src/render/renderer.ts`、`src/tuning.ts`、`GLOSSARY.md`、`tests/e2e/harness.py`（从标题屏开局）、`tests/e2e/screenshots_m3_t3.py`、`sfx_m4_t4.py`、`vfx_m4_t5.py`、`restart_m4_t6.py`（只适配标题屏）、`tests/e2e/content_m5_t6.py`（新）、`acceptance/m5-t6/`（新） | T5 与 T9 都推送后 | 顺序（`render/*`、`main.ts`、`harness.py`） |
 | T7 | 全量 E2E runner 与证据 | `tests/e2e/run_e2e.py`（新）、`tests/e2e/requirements.txt`（新）、`tests/e2e/harness.py`、`actions.py`、`assertions.py`、`tests/e2e/*_m*_t*.py`（并入 runner）、`acceptance/m5-e2e/`（新）、`TEST_INFRA.md` | T6 推送后 | 顺序 |
@@ -28,7 +28,7 @@
 flowchart LR
     T1 --> T2
     T3 --> T9
-    S[G-54 风格定稿] --> T4 --> T5 --> T6
+    S[G-54 已定：A 哥特木刻] --> T4 --> T5 --> T6
     T9 --> T6
     T6 --> T7 --> T8 --> T10
     T2 --> T10
@@ -36,7 +36,7 @@ flowchart LR
     T10 --> T11 --> U[用户：试玩、合 main、转公开] --> T12
 ```
 
-现在就能 dispatch 的：T1、T3。T9 在 T3 推送后开；T4 在风格定稿后开。
+现在就能 dispatch 的：T1、T3、T4（风格已定为 A 哥特木刻，见 `m5-plan.md` §4.3）。T9 在 T3 推送后开。
 
 每张 ticket 的通用门：
 
@@ -112,11 +112,11 @@ flowchart LR
 - **目标**：三种敌人和僵尸一眼能认、风格统一，符合 G-54 选定的风格（G-51～G-53）。
 - **验收条件**：
   - [ ] `src/render/palette.ts` 收拢 `battle-view.ts`、`zombie-frames.ts`、`renderer.ts` 的硬编码颜色与线宽，这三个文件里不再出现 `'#` 颜色字面量。`palette.test.ts` 断言两点：四个扇区颜色两两的色差足够区分；敌人主色与 G-54 背景主色的对比度 ≥ 3:1。
-  - [ ] 三种敌人按 §4.3 风格重画。R-S4.2 的剪影要点（体型、头盔、巨盾、断头斧）都在，眩晕、虚弱、闪白的状态色仍然可辨。外框不超出现有 layout 区域。
+  - [ ] 三种敌人按 §4.3 风格重画。R-S4.2 的剪影要点（体型、头盔、巨盾、断头斧）都在，眩晕、虚弱、闪白按 §4.3 的叠加提示表现，一眼可辨，截图逐一展示。外框不超出现有 layout 区域。
   - [ ] 僵尸按同一风格重画，12 帧姿态表的帧数与语义不变。
   - [ ] 造型参数（描边宽度、阴影偏移等）放进 `tuning.ts`。
   - [ ] `tests/e2e/model_m5_t4.py`：两个视口各截一组改前（基线提交）/ 改后的成对图：三敌各一张，加上僵尸。另出 64 px 高灰度剪影拼图，并测 `drawP95 ≤ 8 ms`。产物放 `acceptance/m5-t4/`。
-- **依赖**：G-54 风格定稿（ops#44 有用户回复，`m5-plan.md` §4.3 已回填）。
+- **依赖**：无（G-54 已定为 A 哥特木刻，`m5-plan.md` §4.3 已回填）。
 - **涉及文件**：见总览。
 - **停止点**：过完通用门并推送后停手。rubric 打分放到 T8 试玩时一起做。
 
@@ -128,6 +128,7 @@ flowchart LR
   - [ ] 登场横幅：每波敌人出场时，在战场区显示敌人中文全名和波次（`Wave 1/3` / `Wave 2/3` / `BOSS`）。显示时长放进 `tuning.ts`，不挡 HUD 和声音开关，不影响战局。
   - [ ] 敌人名牌：敌人头顶 HUD 附近显示中文全名，与黄条、白盾条不重叠。
   - [ ] 转盘与唱片、选牌卡、贴片徽章、结算面板改用 palette，样式与 G-54 统一。四色扇区和 R-S4.2 要求的元素都保留。
+  - [ ] 扇区显示色改由 `palette.ts` 按 `SectorId` 提供，转盘、选牌卡标签、贴片徽章都读这一份；`src/record/sector.ts` 的 `color` 字段不改（它是锁帧 verify 门文件）。
   - [ ] 矩形计算是纯函数并有单测，包括横幅、名牌和改样式后的选牌卡、徽章、结算面板。两个视口下都在各自区域内，互不重叠。
   - [ ] 调试快照新增 `backdrop`、`waveBanner`（可见性与矩形）。
   - [ ] `GLOSSARY.md`：`战场布景` / `登场横幅` / `敌人名牌` 按本次 grill 写下的写法使用。
@@ -252,19 +253,17 @@ flowchart LR
 
 ## 3. 交接看板
 
-1. 风格样张（G-54）贴在 ops#44，等用户挑选。挑选结果回填 `m5-plan.md` §4.3，由 grill 线程提交 `M5-grill:`。
+1. 风格样张（G-54）已由用户选定 A 哥特木刻，结论在 `m5-plan.md` §4.3。
 2. suzy 按本清单在 ops 建 M5 里程碑 issue，以及 T1～T12 十二个 ticket issue，经 Mac 桥 `dispatch` 开 thread。T2 写 `skill: verify`，T10 写 `skill: review`。
 3. 开跑顺序：
-   - 现在开 T1、T3；
+   - 现在开 T1、T3、T4；
    - T1 推送后开 T2；
    - T3 推送后开 T9；
-   - 风格定稿后开 T4；
    - T4 推送后开 T5；
    - T5 与 T9 都推送后开 T6；
    - 之后按依赖图依次开 T7 → T8 → T10 → T11。
 4. 合 `main`：T11 推送、用户真机试玩通过，并在 ops 同意后再合（G-72）。之后用户转公开，再开 T12。
 5. 用户另需处理：
-   - 风格挑选；
    - T8 试玩与 rubric 打分；
    - 合 main 同意；
    - 转公开；
