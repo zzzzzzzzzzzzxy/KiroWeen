@@ -78,3 +78,26 @@
   - A：改 `m3-plan.md` §4 第 6 条措辞为“交界电弧不产生 `stunned`；`phase` 只会因 G-24 的吟唱累计打断而改变”（推荐，代码与 `enemy.test.ts` 已是这个行为）。
   - B：改 G-24 与代码，让交界电弧对吟唱回血既不累计也不打断（要改 `src/combat/enemy.ts`、`enemy.test.ts` 与模型）。
 - 状态：已由用户裁定（2026-11-27）：选 A，改 `m3-plan.md` §4 第 6 条措辞与 G-24 一致，代码按 G-24 实现是对的，不改 `src/` 与模型性质。M3 收尾已按此改措辞、删除字面版预期反例 `expected/SeamArcKeepsPhaseLiteral.cfg` 与 `run.sh` 里 enemy 的 expected 循环，并按 M3 模型重画 `chart.mmd`。
+
+## M5-T2-Q1（任务 M5-T2，`applyDemoRotation` / `stepDemoRotation` 违反原有基线性质 `P5 HitTimesOrdered`）
+- 位置：`src/core/game-state.ts:517-528`（`stepDemoRotation` 将所有非 `burnout` 动作事件写入 `s.hitTimes`）vs `verification/lockframe/LockFrame.tla:292` / `REPORT.md:22` / `verification/lockframe/conformance.test.ts:216`（`P5 HitTimesOrdered`：`hitTimes` 严格递增 `hitTimes[i] < hitTimes[i + 1]`）
+- 问题：
+  Day 2 的 `applyRotation` 只有 `7.0` 一条判定线和全局唯一的 `50ms` 锁帧（`lastHitTime`），因此无论 `dt = 0` 还是时间戳倒退（`ALLOW_BACKWARD_TIME = TRUE`），任意两次命中间隔至少 `50ms`，`s.hitTimes` 必然严格递增。
+  迁移到 `applyDemoRotation` / `stepDemoRotation` 后，`7.0`（`lastBoundary7LockMs`）、`7.5`（`lastBoundary75LockMs`）、`9.0 seam_arc`（`lastSeamArcMs`）各自独立冷却，且 `rip` 与 `overload` 无时间锁，但全部非 `burnout` 事件（`slash`、`7.0 saw`、`7.5 saw`、`rip`、`overload`、`seam_arc`）都往同一个 `s.hitTimes` 追加 `ev.time`。在真实代码与临时 TLA+ 模型中，`P5 HitTimesOrdered` 在两类场景下均被打破：
+  1. **时间戳严格递增（`dt > 0`）且无任何贴片（`modifiers = undefined`）也会产生相等项 `[200, 200]`**：
+     - `createGameState` → `beginGrab(s, 0)` → 设 `s.heatState.heat = 0.7` → `applyDemoRotation(s, framesToRad(9.2), 200)`（`dt = 200 > INTERP_MAX_GAP_MS(100)`，`canInterp = false`）：同一次样本同时触发 `7.0` `slash`（`time = 200`）与 `9.0` `overload`（`time = 200`），`s.hitTimes` 为 `[200, 200]`，`200 < 200` 为假。
+     - 装备 `double_edge_saw`（`hasSecondSawLine: true`）或 `seam_arc_splice`（`seamArcEnabled: true`）时同理（如 `dt = 200` 同帧越过 `7.0` 与 `7.5`，或两次 `dt = 0` 样本分别命中），真实代码 400 组随机一致性会话（`dt >= 0`）中相邻相等项共出现 **61,397 次**。
+  2. **时间戳倒退 `1ms`（`ALLOW_BACKWARD_TIME = TRUE`，沿用 `hits.cfg`）时出现逆序 `[200, 199]`（弱单调 `<=` 同样被打破）**：
+     - 真实代码复现（无贴片）：`beginGrab(s, 0)` → `applyDemoRotation(s, framesToRad(7.9), 200)`（`slash@200`、`sawEmbedded = true`、`s.hitTimes = [200]`）→ `applyDemoRotation(s, framesToRad(-1.8), 199)`（`dt = -1`、`rip` 无锁触发于 `tc = 199`），`s.hitTimes` 变为 `[200, 199]`（`200 > 199`）。装备 `hasSecondSawLine: true` 时先于 `t = 200` 触发 `7.0` 再于 `t = 199` 触发 `7.5` 同样产生 `[200, 199]`。
+     - 临时 TLA+ 模型（`hits_ordered.cfg`）在 4 步内同样抓到反例：`Init` → `BeginGrab(t = 0)` → `ApplyDemoRotation(T: 0 -> -3.5 帧, t = -1)` 触发 `-3`（`9.0 - 12`）`seam_arc`（`hitTimes = <<-1>>`）→ `ApplyDemoRotation(T: -3.5 -> -3 帧, t = -2)` 触发 `overload`（`hitTimes = <<-1, -2>>`）。
+- 实际影响与其余性质状态：
+  - `src/core/game-state.ts` 中只有 `pruneHitTimes`（`:217-226`）与 `hitsPerSecond`（`:281-290`）读取 `s.hitTimes`，两者都遍历整个数组，不依赖有序或严格递增；游戏内 `hitsPerSec` 计算本身不受影响，受影响的是形式化性质 `P5 HitTimesOrdered` 及原依靠它抓错的突变体 `M7`（忘更新 `lastBoundary7LockMs`）。
+  - 其余全部性质在临时 TLA+ 模型与 400 组真实代码随机测试中均未见违反：`OneHitPerCrossing`（`7.0` / `7.5` / `9.0`）、`NoLostHit`（含 `7.5` 与 `9.0 seam_arc`）、`FrameInRange`、`WalkOnlyMovesX`（`DEMO_MOVE_FRAMES = 5`）、`XInBounds`、`HitTimesWindowed`、`MinHitGap`（`7.0` 50ms）、`MinSecondSawGap`（`7.5` 50ms，与 `7.0` 独立）、`MinSeamArcGap`（`9.0` 120ms）、`SeamArcExcludesOverload`、`BurnoutBlocksRed`；原两项预期反例 `NoLostHitWide` 与 `HitTimesNotFuture` 仍按预期触发。
+- 可选方案（按 `ops#47` 与 `verify` skill 不改 `applyDemoRotation`、不擅自放宽性质，待用户裁定）：
+  - **A（推荐，参考 `M3-T4-Q1` 做法：不改 `src/`，明确性质口径并将原字面版归入 `expected/`）**：
+    1. 将原全局严格递增 `HitTimesOrdered`（`<`）移入 `verification/lockframe/expected/HitTimesOrdered.cfg` 作预期反例报告（说明多线独立锁与无锁 `rip`/`overload`、以及倒退时间戳导致同值/逆序的原因）；
+    2. 基线与 `conformance.test.ts` 改验实际契约：单条带锁判定线各自严格递增（`MinHitGap`、`MinSecondSawGap`、`MinSeamArcGap`）、单次 `applyDemoRotation` 返回的 `events` 时间非递减（`events[i-1].time <= events[i].time`）、不倒退时间下 `s.hitTimes` 非递减（`s.hitTimes[i-1] <= s.hitTimes[i]`）、`HitTimesWindowed` 仍对全体 `s.hitTimes` 成立；
+    3. 原突变体 `M7`（忘写 `s.lastBoundary7LockMs = tc`）改为直接断言违反 `MinHitGap`。
+  - **B（修改 `applyDemoRotation` 产品代码以保持 `HitTimesOrdered`）**：
+    若要求 `s.hitTimes` 全局严格递增，需修改 `src/core/game-state.ts`（如 `hitTimes` 仅记录 `7.0`、或对同/倒退时间戳去重/夹紧），但这会改动 `hitsPerSec` 统计口径且违背 G-50 / `ops#47` 不改 `applyDemoRotation` 行为的约定。
+- 状态：待用户裁定（2026-12-02 M5-T2，已在 `ops#47` 标 `needs-user` 并在 `ops#45` 广播，未改 `src/`、未推送 `exec/necro-jockey-day3`）。
