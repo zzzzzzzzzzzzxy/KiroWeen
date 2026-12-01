@@ -13,7 +13,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,9 +37,9 @@ jobs:
           REF: ${{ github.ref }}
         run: node scripts/check-commit-prefix.mjs "$BEFORE" "$AFTER" "$REF"
 
-  verify:
+  verify-lockframe:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -51,10 +51,50 @@ jobs:
           distribution: temurin
           java-version: 21
       - run: npm ci
+      - name: Cache TLA+ tools
+        id: cache-tla
+        uses: actions/cache@v4
+        with:
+          path: verification/.tools/tla2tools.jar
+          key: tla2tools-${{ hashFiles('verification/tools.lock') }}
       - name: Fetch TLA+ tools per tools.lock
+        if: steps.cache-tla.outputs.cache-hit != 'true'
         run: |
           mkdir -p verification/.tools
           url="$(sed -n 's/^url=//p' verification/tools.lock)"
           curl -fsSL -o verification/.tools/tla2tools.jar "$url"
-      - name: Verify
-        run: npm run verify
+      - name: Verify lockframe
+        run: npm run verify -- --only lockframe
+
+  verify-enemy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - name: Cache TLA+ tools
+        id: cache-tla
+        uses: actions/cache@v4
+        with:
+          path: verification/.tools/tla2tools.jar
+          key: tla2tools-${{ hashFiles('verification/tools.lock') }}
+      - name: Fetch TLA+ tools per tools.lock
+        if: steps.cache-tla.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p verification/.tools
+          url="$(sed -n 's/^url=//p' verification/tools.lock)"
+          curl -fsSL -o verification/.tools/tla2tools.jar "$url"
+      - name: Verify enemy (shard ${{ matrix.shard }}/3)
+        run: npm run verify -- --only enemy --shard ${{ matrix.shard }}/3

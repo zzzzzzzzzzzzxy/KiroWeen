@@ -38,12 +38,16 @@ No output means the verification still describes the code, and nothing below is 
 ## Run the check
 
 ```sh
-npm run verify                  # everything, about 2 minutes on 10 cores
-npm run verify -- --quick       # skips the big hits.cfg baseline, about 30 s
-npm run verify -- --mutate-code # also applies each mutants/M*.patch to src/ and expects the test to fail; needs a clean src/
+npm run verify                              # everything, about 2 minutes on 10 cores
+npm run verify -- --quick                   # skips the big hits.cfg baseline, about 30 s
+npm run verify -- --mutate-code             # also applies each mutants/M*.patch to src/ and expects the test to fail; needs a clean src/
+npm run verify -- --only lockframe          # runs only the lock-frame suite (--only lockframe|enemy)
+npm run verify -- --only enemy --shard 1/3  # shards enemy mutants across n slices; enemy baseline, chart, and conformance run only on i = 1
+npm run verify -- --list                    # prints the cfg paths that would run without running TLC
+TLA2TOOLS_JAR=/path/to/tla2tools.jar npm run verify -- --only lockframe
 ```
 
-Needs Java 11+ (Homebrew `openjdk@21` is found automatically, or set `JAVA=`) and `verification/.tools/tla2tools.jar`, pinned in `verification/tools.lock`. The script never downloads anything. If the jar is missing, it prints the one `curl` line to fetch it. TLC output for every config lands in `verification/lockframe/out/`, which is git-ignored.
+Needs Java 11+ (Homebrew `openjdk@21` is found automatically, or set `JAVA=`) and `tla2tools.jar` pinned in `verification/tools.lock`. Set `TLA2TOOLS_JAR` to use a shared jar (checked first, before `verification/.tools/tla2tools.jar`); both are sha256-verified against `verification/tools.lock`, and `--list` skips the Java/jar checks. The script never downloads anything. If the jar is missing, it prints the one `curl` line to fetch it. TLC output for every config lands in `verification/lockframe/out/`, which is git-ignored.
 
 Read the result like this:
 

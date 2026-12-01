@@ -33,13 +33,17 @@ No output means the verification still matches the covered code. If there is out
 ## Run the check
 
 ```sh
-npm run verify                  # lock-frame + enemy FSM TLC baseline, mutants, and conformance tests
-npm run verify -- --quick       # skips the slow lock-frame hits.cfg, runs all enemy FSM checks (the state chart check included)
-npm run verify -- --mutate-code # also applies mutants/M*.patch to src/ and expects conformance tests to catch each break (requires clean src/)
-npm run check:mutants           # every mutants/*.patch must still git apply --check; CI runs this and it must pass
+npm run verify                              # lock-frame + enemy FSM TLC baseline, mutants, and conformance tests
+npm run verify -- --quick                   # skips the slow lock-frame hits.cfg, runs all enemy FSM checks (the state chart check included)
+npm run verify -- --mutate-code             # also applies mutants/M*.patch to src/ and expects conformance tests to catch each break (requires clean src/)
+npm run verify -- --only enemy              # runs only the enemy FSM suite (--only lockframe|enemy)
+npm run verify -- --only enemy --shard 1/3  # shards enemy mutants across n slices; baseline, state chart, and conformance run only on i = 1
+npm run verify -- --list                    # prints the cfg paths that would run without running TLC
+TLA2TOOLS_JAR=/path/to/tla2tools.jar npm run verify -- --only enemy
+npm run check:mutants                       # every mutants/*.patch must still git apply --check; CI runs this and it must pass
 ```
 
-Requires Java 11+ and `verification/.tools/tla2tools.jar` pinned in `verification/tools.lock`. The enemy baseline takes about 1.5 minutes. TLC runs with `VIEW CheckView`, which folds states that differ only in `step.kind`, `step.action`, `step.isParrying` or an unread `windupStartedInRange`.
+Requires Java 11+ and `tla2tools.jar` pinned in `verification/tools.lock`. Set `TLA2TOOLS_JAR` to use a shared jar (checked first, before `verification/.tools/tla2tools.jar`); both are sha256-verified against `verification/tools.lock`, and `--list` skips the Java/jar checks. The enemy baseline takes about 1.5 minutes. TLC runs with `VIEW CheckView`, which folds states that differ only in `step.kind`, `step.action`, `step.isParrying` or an unread `windupStartedInRange`.
 
 ## How to read results and separate real bugs from modeling errors
 
