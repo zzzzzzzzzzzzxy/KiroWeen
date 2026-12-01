@@ -1,0 +1,146 @@
+{
+  "viewports": {
+    "desktop": {
+      "viewport": "desktop",
+      "crops": {
+        "zombie": {
+          "path": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-e19715a3-fec9d7b489340db1/acceptance/m5-t4/after-zombie-desktop.png",
+          "box": {
+            "x": 678.6514999999999,
+            "y": 111.00799999999998,
+            "w": 195.415,
+            "h": 248.29200000000003
+          }
+        },
+        "penitent": {
+          "path": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-e19715a3-fec9d7b489340db1/acceptance/m5-t4/after-penitent-desktop.png",
+          "box": {
+            "x": 829.6084999999997,
+            "y": 111.00799999999998,
+            "w": 149.435,
+            "h": 248.29200000000003
+          }
+        },
+        "shield_knight": {
+          "path": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-e19715a3-fec9d7b489340db1/acceptance/m5-t4/after-shield_knight-desktop.png",
+          "box": {
+            "x": 854.158,
+            "y": 111.00799999999998,
+            "w": 165.528,
+            "h": 248.29200000000003
+          }
+        },
+        "executioner": {
+          "path": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-e19715a3-fec9d7b489340db1/acceptance/m5-t4/after-executioner-desktop.png",
+          "box": {
+            "x": 864.715,
+            "y": 111.00799999999998,
+            "w": 188.518,
+            "h": 248.29200000000003
+          }
+        }
+      },
+      "statuses": {
+        "stunned": {
+          "path": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-e19715a3-fec9d7b489340db1/acceptance/m5-t4/status-stunned-desktop.png",
+          "phase": "stunned"
+        },
+        "flashing": {
+          "path": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-e19715a3-fec9d7b489340db1/acceptance/m5-t4/status-flashing-desktop.png",
+          "enemyId": "executioner",
+          "pixel": [
+            255,
+            248,
+            231,
+            255
+          ],
+          "boneRatio": 0.788
+        },
+        "vulnerable": {
+          "path": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-e19715a3-fec9d7b489340db1/acceptance/m5-t4/status-vulnerable-desktop.png",
+          "phase": "vulnerable"
+        }
+      }
+    },
+    "mobile": {
+      "viewport": "mobile",
+      "crops": {
+        "zombie": {
+          "path": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-e19715a3-fec9d7b489340db1/acceptance/m5-t4/after-zombie-mobile.png",
+          "box": {
+            "x": 93.81375000000007,
+            "y": 188.83999999999995,
+            "w": 182.32500000000002,
+            "h": 231.66000000000005
+          }
+        },
+        "penitent": {
+          "path": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-e19715a3-fec9d7b489340db1/acceptance/m5-t4/after-penitent-mobile.png",
+          "box": {
+            "x": 98.91750000000033,
+            "y": 188.83999999999995,
+            "w": 139.425,
+            "h": 231.66000000000005
+          }
+        },
+        "shield_knight": {
+          "path": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-e19715a3-fec9d7b489340db1/acceptance/m5-t4/after-shield_knight-mobile.png",
+          "box": {
+            "x": 188.31,
+            "y": 188.83999999999995,
+            "w": 154.44000000000003,
+            "h": 231.66000000000005
+          }
+        },
+        "executioner": {
+          "path": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-e19715a3-fec9d7b489340db1/acceptance/m5-t4/after-executioner-mobile.png",
+          "box": {
+            "x": 119.86500000000005,
+            "y": 188.83999999999995,
+            "w": 175.89000000000001,
+            "h": 231.66000000000005
+          }
+        }
+      },
+      "statuses": {
+        "stunned": {
+          "path": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-e19715a3-fec9d7b489340db1/acceptance/m5-t4/status-stunned-mobile.png",
+          "phase": "stunned"
+        },
+        "flashing": {
+          "path": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-e19715a3-fec9d7b489340db1/acceptance/m5-t4/status-flashing-mobile.png",
+          "enemyId": "executioner",
+          "pixel": [
+            255,
+            248,
+            231,
+            255
+          ],
+          "boneRatio": 0.824
+        },
+        "vulnerable": {
+          "path": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-e19715a3-fec9d7b489340db1/acceptance/m5-t4/status-vulnerable-mobile.png",
+          "phase": "vulnerable"
+        }
+      }
+    }
+  },
+  "drawP95": {
+    "desktop": {
+      "viewport": "desktop",
+      "drawP95Final": 0.6000001430511475,
+      "drawP95Max": 0.7000000476837158
+    },
+    "mobile": {
+      "viewport": "mobile",
+      "drawP95Final": 0.5999999046325684,
+      "drawP95Max": 0.6999998092651367
+    }
+  },
+  "silhouette64px": {
+    "path": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-e19715a3-fec9d7b489340db1/acceptance/m5-t4/silhouette-64px.png",
+    "width": 199,
+    "height": 64,
+    "grayscale": true
+  }
+}

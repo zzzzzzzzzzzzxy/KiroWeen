@@ -1,6 +1,7 @@
 import type { SpliceId } from '../combat/roguelike';
 import type { GameState } from '../core/game-state';
-import { getSectorSpec, sectorIdOfFrame, type SectorId } from '../record/sector';
+import { sectorIdOfFrame, type SectorId } from '../record/sector';
+import { MODEL_STYLE } from '../tuning';
 import {
   drawChannelHealAura,
   drawEnemyOverheadHud,
@@ -21,6 +22,7 @@ import {
 } from './combat-hud';
 import type { DamageNumbers } from './damage-numbers';
 import type { Layout } from './layout';
+import { LINE_WIDTHS, PALETTE } from './palette';
 import { drawSplicePicker } from './splice-picker';
 import {
   drawTurntable,
@@ -120,11 +122,23 @@ export function drawBattlefield(
 ): VfxPoint {
   const { W, bfH, groundY, Hz, stump } = layout;
 
-  ctx.fillStyle = '#262626';
+  const sky = ctx.createLinearGradient(0, 0, 0, groundY);
+  sky.addColorStop(0, PALETTE.battlefield.skyTop);
+  sky.addColorStop(1, PALETTE.battlefield.skyBottom);
+  ctx.fillStyle = sky;
   ctx.fillRect(0, 0, W, groundY);
 
-  ctx.fillStyle = '#3a3a3a';
+  ctx.fillStyle = PALETTE.battlefield.ground;
   ctx.fillRect(0, groundY, W, bfH - groundY);
+
+  ctx.save();
+  ctx.strokeStyle = PALETTE.battlefield.groundLine;
+  ctx.lineWidth = LINE_WIDTHS.outline;
+  ctx.beginPath();
+  ctx.moveTo(0, groundY);
+  ctx.lineTo(W, groundY);
+  ctx.stroke();
+  ctx.restore();
 
   const pulse = updateBattleVisualPulse(battle, zombieFlags?.nowMs ?? 0);
   const enemy = battle?.enemy;
@@ -210,14 +224,14 @@ export function draw(
   }
 
   const { muteBtn, hudWave, hudHp } = getTopHudRects(layout);
-  ctx.fillStyle = '#333';
+  ctx.fillStyle = PALETTE.hud.panelBg;
   ctx.fillRect(muteBtn.x, muteBtn.y, muteBtn.w, muteBtn.h);
-  ctx.strokeStyle = '#666';
-  ctx.lineWidth = 1;
+  ctx.strokeStyle = PALETTE.hud.panelBorder;
+  ctx.lineWidth = LINE_WIDTHS.hudBorder;
   ctx.strokeRect(muteBtn.x, muteBtn.y, muteBtn.w, muteBtn.h);
 
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '14px sans-serif';
+  ctx.fillStyle = PALETTE.hud.panelText;
+  ctx.font = `bold 14px ${MODEL_STYLE.hudFontFamily}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(
@@ -237,17 +251,16 @@ export function draw(
     );
   } else {
     const sectorId = sectorIdOfFrame(state.frameIndex);
-    const sectorSpec = getSectorSpec(sectorId);
 
     ctx.save();
-    ctx.fillStyle = 'rgba(20, 20, 20, 0.78)';
+    ctx.fillStyle = PALETTE.hud.fallbackBg;
     ctx.fillRect(hudWave.x, hudWave.y, hudWave.w, hudWave.h);
-    ctx.strokeStyle = sectorSpec.color;
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = PALETTE.sectors[sectorId];
+    ctx.lineWidth = LINE_WIDTHS.barOutline;
     ctx.strokeRect(hudWave.x, hudWave.y, hudWave.w, hudWave.h);
 
     const sectorLabel = `${SECTOR_CN[sectorId]} ${state.frameIndex}`;
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = PALETTE.hud.fallbackText;
     fitFont(ctx, sectorLabel, 13, hudWave.w - 10, true);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -265,23 +278,23 @@ export function draw(
         : turntableView.sawEmbedded
           ? '拔刀就绪'
           : `Heat ${heatPct}%`;
-    ctx.fillStyle = 'rgba(20, 20, 20, 0.78)';
+    ctx.fillStyle = PALETTE.hud.fallbackBg;
     ctx.fillRect(hudHp.x, hudHp.y, hudHp.w, hudHp.h);
     ctx.strokeStyle = turntableView.burnoutActive
-      ? '#ff4d4d'
+      ? PALETTE.hud.burnoutStroke
       : turntableView.isParrying
-        ? '#79c0ff'
-        : '#555';
-    ctx.lineWidth = 1;
+        ? PALETTE.hud.parryAccent
+        : PALETTE.hud.neutralBorder;
+    ctx.lineWidth = LINE_WIDTHS.thin;
     ctx.strokeRect(hudHp.x, hudHp.y, hudHp.w, hudHp.h);
 
     ctx.fillStyle = turntableView.burnoutActive
-      ? '#ff6b6b'
+      ? PALETTE.hud.burnoutText
       : turntableView.isParrying
-        ? '#79c0ff'
+        ? PALETTE.hud.parryAccent
         : turntableView.heat >= 0.75
-          ? '#e9d5ff'
-          : '#f0f0f0';
+          ? PALETTE.hud.sweetText
+          : PALETTE.hud.fallbackText;
     fitFont(ctx, statusTag, 13, hudHp.w - 10, true);
     ctx.fillText(statusTag, hudHp.x + hudHp.w / 2, hudHp.y + hudHp.h / 2);
     ctx.restore();
@@ -295,7 +308,7 @@ export function draw(
       ? '搓盘：绿(0-4)行进·蓝(5-6)招架·红(7-8)斩/7.8→6.2拔刀·75%+紫放紫电'
       : '按住下半屏左右搓盘：绿(0-4)行进 · 蓝(5-6)停稳招架 · 红(7-8)连斩/7.8→6.2拔刀 · 75%+滑入紫(9-11)放紫电';
   if (!pickerChoices) {
-    ctx.fillStyle = '#a3a3a3';
+    ctx.fillStyle = PALETTE.battlefield.hintText;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'bottom';
     fitFont(ctx, hint, Math.min(13, fs(0.032, layout)), layout.W - 24, false);

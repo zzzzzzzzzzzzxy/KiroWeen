@@ -5,7 +5,9 @@ import type {
   EnemyState,
 } from '../combat/enemy';
 import type { SpliceId } from '../combat/roguelike';
+import { MODEL_STYLE } from '../tuning';
 import type { Layout } from './layout';
+import { LINE_WIDTHS, PALETTE, rgbaWithAlpha } from './palette';
 
 export interface Rect {
   x: number;
@@ -32,13 +34,13 @@ export interface BattleVisualPulse {
   shatterRingAlpha: number;
 }
 
-interface Palette {
-  bodyDark: string;
-  bodyMid: string;
-  bodyLight: string;
-  metal: string;
-  accent: string;
-  visor: string;
+export interface WoodcutDrawOptions {
+  fill: string;
+  flashing?: boolean;
+  strokeWidth?: number;
+  hatchBox?: readonly [number, number, number, number];
+  hatchLit?: number;
+  hatchSide?: 'right' | 'left' | 'full';
 }
 
 interface TrackerState {
@@ -97,7 +99,7 @@ export function fitBattleFont(
   let size = baseSize;
   const prefix = bold ? 'bold ' : '';
   while (size > 9) {
-    ctx.font = `${prefix}${size}px sans-serif`;
+    ctx.font = `${prefix}${size}px ${MODEL_STYLE.hudFontFamily}`;
     if (ctx.measureText(text).width <= maxWidth) break;
     size -= 1;
   }
@@ -136,7 +138,7 @@ export function updateBattleVisualPulse(
     tracker.shatterRingUntilMs = 0;
   } else {
     if (battle.zombieHp < tracker.lastZombieHp) {
-      tracker.zombieFlashUntilMs = nowMs + 120;
+      tracker.zombieFlashUntilMs = nowMs + MODEL_STYLE.zombieStrobePulseMs;
     }
     if (
       !battle.enemyFlashing &&
@@ -174,48 +176,127 @@ export function updateBattleVisualPulse(
   };
 }
 
-function getEnemyPalette(
+export function applyWoodcutPath(
+  ctx: CanvasRenderingContext2D,
+  buildPath: () => void,
+  opts: WoodcutDrawOptions,
+): void {
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  buildPath();
+  ctx.fillStyle = opts.flashing ? PALETTE.status.flashFill : opts.fill;
+  ctx.fill();
+
+  if (!opts.flashing && opts.hatchBox) {
+    const [x0, y0, x1, y1] = opts.hatchBox;
+    const h = y1 - y0;
+    const w = x1 - x0;
+    if (h > 1 && w > 1) {
+      ctx.save();
+      buildPath();
+      ctx.clip();
+      const lit = opts.hatchLit ?? MODEL_STYLE.hatchLitFraction;
+      const side = opts.hatchSide ?? 'right';
+      if (side === 'right') {
+        const sx = x0 + w * lit;
+        ctx.beginPath();
+        ctx.rect(sx, y0 - 2, x1 - sx + 2, h + 4);
+        ctx.clip();
+      } else if (side === 'left') {
+        const ex = x0 + w * (1 - lit);
+        ctx.beginPath();
+        ctx.rect(x0 - 2, y0 - 2, ex - x0 + 2, h + 4);
+        ctx.clip();
+      }
+      ctx.strokeStyle = PALETTE.ink;
+      ctx.lineWidth = LINE_WIDTHS.hatch;
+      ctx.beginPath();
+      for (let x = x0 - h; x < x1 + h; x += MODEL_STYLE.hatchStepPx) {
+        ctx.moveTo(x, y1);
+        ctx.lineTo(x + h, y0);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  buildPath();
+  ctx.strokeStyle = PALETTE.ink;
+  ctx.lineWidth = opts.strokeWidth ?? LINE_WIDTHS.outline;
+  ctx.stroke();
+  ctx.restore();
+}
+
+export function drawWoodcutPoly(
+  ctx: CanvasRenderingContext2D,
+  pts: readonly (readonly [number, number])[],
+  opts: WoodcutDrawOptions,
+): void {
+  if (pts.length < 3) return;
+  applyWoodcutPath(
+    ctx,
+    () => {
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) {
+        ctx.lineTo(pts[i][0], pts[i][1]);
+      }
+      ctx.closePath();
+    },
+    opts,
+  );
+}
+
+export function drawGroundShadow(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  groundY: number,
+  halfW: number,
+  u: number,
+): void {
+  ctx.save();
+  ctx.fillStyle = PALETTE.battlefield.groundShadow;
+  ctx.beginPath();
+  ctx.ellipse(
+    cx + MODEL_STYLE.shadowOffsetPx.x,
+    groundY + MODEL_STYLE.shadowOffsetPx.y * 0.5,
+    halfW * MODEL_STYLE.groundShadowWidthScale,
+    Math.max(3, MODEL_STYLE.groundShadowHeightRatio * u),
+    0,
+    0,
+    Math.PI * 2,
+  );
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawRotatedWoodcutShaft(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  thickness: number,
+  fill: string,
   flashing: boolean,
-  phase: EnemyPhase | undefined,
-): Palette {
-  if (flashing) {
-    return {
-      bodyDark: '#ffffff',
-      bodyMid: '#ffffff',
-      bodyLight: '#ffffff',
-      metal: '#ffffff',
-      accent: '#ffffff',
-      visor: '#ffffff',
-    };
-  }
-  if (phase === 'stunned') {
-    return {
-      bodyDark: '#1e3a8a',
-      bodyMid: '#3b82f6',
-      bodyLight: '#60a5fa',
-      metal: '#93c5fd',
-      accent: '#dbeafe',
-      visor: '#0f172a',
-    };
-  }
-  if (phase === 'vulnerable') {
-    return {
-      bodyDark: '#78350f',
-      bodyMid: '#b45309',
-      bodyLight: '#d97706',
-      metal: '#fcd34d',
-      accent: '#fef3c7',
-      visor: '#451a03',
-    };
-  }
-  return {
-    bodyDark: '#3f3f46',
-    bodyMid: '#52525b',
-    bodyLight: '#71717a',
-    metal: '#a1a1aa',
-    accent: '#d4d4d8',
-    visor: '#18181b',
-  };
+): void {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const len = Math.hypot(dx, dy);
+  if (len < 1) return;
+  const nx = (-dy / len) * (thickness / 2);
+  const ny = (dx / len) * (thickness / 2);
+  drawWoodcutPoly(
+    ctx,
+    [
+      [x0 + nx, y0 + ny],
+      [x1 + nx, y1 + ny],
+      [x1 - nx, y1 - ny],
+      [x0 - nx, y0 - ny],
+    ],
+    { fill, flashing },
+  );
 }
 
 export function drawGroundAoeZone(
@@ -231,14 +312,16 @@ export function drawGroundAoeZone(
     enemy.phaseDurationMs > 0
       ? clamp(enemy.phaseElapsedMs / enemy.phaseDurationMs, 0, 1)
       : 0;
-  const remMs = Math.max(0, enemy.phaseDurationMs - enemy.phaseElapsedMs);
 
   ctx.save();
 
   const colH = 0.5 * u;
   const grad = ctx.createLinearGradient(0, groundY - colH, 0, groundY);
-  grad.addColorStop(0, 'rgba(239, 68, 68, 0)');
-  grad.addColorStop(1, `rgba(239, 68, 68, ${0.14 + 0.18 * progress})`);
+  grad.addColorStop(0, PALETTE.aoe.columnTop);
+  grad.addColorStop(
+    1,
+    rgbaWithAlpha(PALETTE.aoe.columnBottomRgb, 0.14 + 0.18 * progress),
+  );
   ctx.fillStyle = grad;
   ctx.fillRect(centerX - halfWidth, groundY - colH, halfWidth * 2, colH);
 
@@ -246,13 +329,13 @@ export function drawGroundAoeZone(
   const ry = 13;
   const cy = groundY + 2;
 
-  ctx.fillStyle = 'rgba(220, 38, 38, 0.28)';
+  ctx.fillStyle = PALETTE.aoe.zoneFill;
   ctx.beginPath();
   ctx.ellipse(centerX, cy, rx, ry, 0, 0, Math.PI * 2);
   ctx.fill();
 
   if (progress > 0) {
-    ctx.fillStyle = 'rgba(239, 68, 68, 0.5)';
+    ctx.fillStyle = PALETTE.aoe.progressFill;
     ctx.beginPath();
     ctx.ellipse(
       centerX,
@@ -266,14 +349,14 @@ export function drawGroundAoeZone(
     ctx.fill();
   }
 
-  ctx.strokeStyle = '#ef4444';
-  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = PALETTE.aoe.border;
+  ctx.lineWidth = LINE_WIDTHS.aoeBorder;
   ctx.beginPath();
   ctx.ellipse(centerX, cy, rx, ry, 0, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.strokeStyle = '#fca5a5';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = PALETTE.aoe.ticks;
+  ctx.lineWidth = LINE_WIDTHS.aoeTicks;
   ctx.beginPath();
   ctx.moveTo(centerX - halfWidth, groundY - 16);
   ctx.lineTo(centerX - halfWidth, groundY + 12);
@@ -296,20 +379,20 @@ export function drawGroundAoeCountdown(
 
   ctx.save();
   const label = `圣火 ${(remMs / 1000).toFixed(1)}s`;
-  ctx.font = 'bold 12px sans-serif';
+  ctx.font = `bold 12px ${MODEL_STYLE.hudFontFamily}`;
   const pillW = Math.max(70, Math.ceil(ctx.measureText(label).width + 14));
   const pillH = 20;
   const pillCx = clamp(centerX, pillW / 2 + 6, W - pillW / 2 - 6);
   const pillX = pillCx - pillW / 2;
   const pillY = groundY - 34;
 
-  ctx.fillStyle = 'rgba(24, 24, 27, 0.9)';
+  ctx.fillStyle = PALETTE.aoe.pillBg;
   ctx.fillRect(pillX, pillY, pillW, pillH);
-  ctx.strokeStyle = '#ef4444';
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = PALETTE.aoe.border;
+  ctx.lineWidth = LINE_WIDTHS.barOutline;
   ctx.strokeRect(pillX, pillY, pillW, pillH);
 
-  ctx.fillStyle = '#fecaca';
+  ctx.fillStyle = PALETTE.aoe.pillText;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(label, pillCx, pillY + pillH / 2);
@@ -331,32 +414,32 @@ export function drawChannelHealAura(
       ? clamp(enemy.phaseElapsedMs / enemy.phaseDurationMs, 0, 1)
       : 0;
   const auraCx = centerX;
-  const auraCy = groundY - 0.39 * u;
+  const auraCy = groundY - 0.4 * u;
   const auraR = 0.34 * u;
 
   ctx.save();
 
-  ctx.fillStyle = 'rgba(34, 197, 94, 0.25)';
+  ctx.fillStyle = PALETTE.heal.groundFill;
   ctx.beginPath();
   ctx.ellipse(auraCx, groundY + 1, 0.28 * u, 8, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = '#4ade80';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = PALETTE.heal.groundStroke;
+  ctx.lineWidth = LINE_WIDTHS.auraOutline;
   ctx.stroke();
 
-  ctx.fillStyle = 'rgba(34, 197, 94, 0.14)';
+  ctx.fillStyle = PALETTE.heal.auraFill;
   ctx.beginPath();
   ctx.arc(auraCx, auraCy, auraR, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.strokeStyle = '#22c55e';
-  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = PALETTE.heal.auraStroke;
+  ctx.lineWidth = LINE_WIDTHS.auraOutline;
   ctx.beginPath();
   ctx.arc(auraCx, auraCy, auraR, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.strokeStyle = '#86efac';
-  ctx.lineWidth = 4;
+  ctx.strokeStyle = PALETTE.heal.progressStroke;
+  ctx.lineWidth = LINE_WIDTHS.auraProgress;
   ctx.beginPath();
   ctx.arc(
     auraCx,
@@ -371,13 +454,145 @@ export function drawChannelHealAura(
     const a = (i * Math.PI) / 2;
     const tx = auraCx + Math.cos(a) * auraR;
     const ty = auraCy + Math.sin(a) * auraR;
-    ctx.fillStyle = '#bbf7d0';
+    ctx.fillStyle = PALETTE.heal.nodeFill;
     ctx.beginPath();
     ctx.arc(tx, ty, 3, 0, Math.PI * 2);
     ctx.fill();
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = LINE_WIDTHS.thin;
+    ctx.stroke();
   }
 
   ctx.restore();
+}
+
+function drawVulnerableCracks(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  groundY: number,
+  halfW: number,
+  topY: number,
+  botY: number,
+  u: number,
+): void {
+  const spanY = botY - topY;
+  const midY = topY + spanY * 0.45;
+  const cracks: readonly (readonly [number, number])[][] = [
+    [
+      [cx - halfW * 0.82, topY + spanY * 0.12],
+      [cx - halfW * 0.22, midY - spanY * 0.1],
+      [cx + halfW * 0.28, midY + spanY * 0.05],
+      [cx + halfW * 0.82, botY - spanY * 0.14],
+    ],
+    [
+      [cx + halfW * 0.68, topY + spanY * 0.14],
+      [cx + halfW * 0.1, midY - spanY * 0.04],
+      [cx - halfW * 0.36, midY + spanY * 0.18],
+      [cx - halfW * 0.72, botY - spanY * 0.1],
+    ],
+    [
+      [cx - halfW * 0.22, midY - spanY * 0.1],
+      [cx - halfW * 0.04, topY + spanY * 0.05],
+      [cx + halfW * 0.18, topY + spanY * 0.24],
+    ],
+    [
+      [cx - halfW * 0.56, topY + spanY * 0.28],
+      [cx - halfW * 0.32, topY + spanY * 0.36],
+    ],
+    [
+      [cx + halfW * 0.38, topY + spanY * 0.3],
+      [cx + halfW * 0.64, topY + spanY * 0.38],
+    ],
+    [
+      [cx - halfW * 0.08, midY + spanY * 0.08],
+      [cx + halfW * 0.06, botY - spanY * 0.24],
+    ],
+    [
+      [cx - halfW * 0.45, botY - spanY * 0.28],
+      [cx - halfW * 0.16, botY - spanY * 0.22],
+    ],
+    [
+      [cx + halfW * 0.24, botY - spanY * 0.26],
+      [cx + halfW * 0.58, botY - spanY * 0.32],
+    ],
+    [
+      [cx - halfW * 0.92, groundY - 0.012 * u],
+      [cx - halfW * 0.35, groundY + 0.022 * u],
+      [cx + halfW * 0.3, groundY - 0.016 * u],
+      [cx + halfW * 0.92, groundY + 0.022 * u],
+    ],
+  ];
+
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  const strokeCracks = (color: string, width: number) => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    for (let i = 0; i < cracks.length; i++) {
+      const poly = cracks[i];
+      ctx.moveTo(poly[0][0], poly[0][1]);
+      for (let j = 1; j < poly.length; j++) {
+        ctx.lineTo(poly[j][0], poly[j][1]);
+      }
+    }
+    ctx.stroke();
+  };
+  strokeCracks(PALETTE.status.vulnerableCrackShadow, LINE_WIDTHS.weakCrackShadow);
+  strokeCracks(PALETTE.status.vulnerableCrack, LINE_WIDTHS.weakCrack);
+  ctx.restore();
+}
+
+function drawFourPointStar(
+  ctx: CanvasRenderingContext2D,
+  sx: number,
+  sy: number,
+  r: number,
+): void {
+  const ir = r * 0.36;
+  const pts: [number, number][] = [];
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4 - Math.PI / 2;
+    const rad = i % 2 === 0 ? r : ir;
+    pts.push([sx + Math.cos(a) * rad, sy + Math.sin(a) * rad]);
+  }
+  drawWoodcutPoly(ctx, pts, {
+    fill: PALETTE.status.stunStarFill,
+    strokeWidth: LINE_WIDTHS.detail,
+  });
+}
+
+function drawStunnedStarRing(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  topY: number,
+  u: number,
+  elapsedMs: number,
+): number {
+  const orbitY = topY - MODEL_STYLE.stunOrbitYOffsetRatio * u;
+  const rx = MODEL_STYLE.stunOrbitRxRatio * u;
+  const ry = MODEL_STYLE.stunOrbitRyRatio * u;
+  const starR = Math.max(4.5, MODEL_STYLE.stunStarSizeRatio * u);
+  const phaseRad =
+    (elapsedMs / 1000) * MODEL_STYLE.stunOrbitSpeedRadPerS + 0.45;
+
+  ctx.save();
+  ctx.strokeStyle = PALETTE.status.stunOrbitStroke;
+  ctx.lineWidth = LINE_WIDTHS.detail;
+  ctx.beginPath();
+  ctx.ellipse(cx, orbitY, rx, ry, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  for (let i = 0; i < MODEL_STYLE.stunStarsCount; i++) {
+    const a = phaseRad + (i * Math.PI * 2) / MODEL_STYLE.stunStarsCount;
+    const sx = cx + Math.cos(a) * rx;
+    const sy = orbitY + Math.sin(a) * ry;
+    drawFourPointStar(ctx, sx, sy, starR);
+  }
+
+  return orbitY - ry - starR;
 }
 
 function drawPenitentSilhouette(
@@ -385,59 +600,204 @@ function drawPenitentSilhouette(
   cx: number,
   groundY: number,
   u: number,
-  pal: Palette,
+  flashing: boolean,
+  vulnerable: boolean,
 ): number {
-  ctx.fillStyle = pal.bodyDark;
-  ctx.beginPath();
-  ctx.moveTo(cx - 0.11 * u, groundY);
-  ctx.lineTo(cx + 0.11 * u, groundY);
-  ctx.lineTo(cx + 0.085 * u, groundY - 0.34 * u);
-  ctx.lineTo(cx - 0.085 * u, groundY - 0.34 * u);
-  ctx.closePath();
-  ctx.fill();
+  const c = PALETTE.enemies.penitent;
 
-  ctx.fillStyle = pal.bodyMid;
-  ctx.fillRect(cx - 0.095 * u, groundY - 0.56 * u, 0.19 * u, 0.23 * u);
+  drawGroundShadow(ctx, cx, groundY, 0.14 * u, u);
 
-  ctx.fillStyle = pal.bodyLight;
-  ctx.fillRect(cx - 0.11 * u, groundY - 0.56 * u, 0.22 * u, 0.045 * u);
+  drawWoodcutPoly(
+    ctx,
+    [
+      [cx - 0.08 * u, groundY - 0.06 * u],
+      [cx - 0.02 * u, groundY - 0.06 * u],
+      [cx - 0.02 * u, groundY],
+      [cx - 0.095 * u, groundY],
+    ],
+    { fill: c.hood, flashing },
+  );
+  drawWoodcutPoly(
+    ctx,
+    [
+      [cx + 0.02 * u, groundY - 0.06 * u],
+      [cx + 0.08 * u, groundY - 0.06 * u],
+      [cx + 0.095 * u, groundY],
+      [cx + 0.02 * u, groundY],
+    ],
+    { fill: c.hood, flashing },
+  );
 
-  ctx.fillStyle = pal.bodyLight;
-  ctx.fillRect(cx - 0.055 * u, groundY - 0.62 * u, 0.11 * u, 0.06 * u);
-  ctx.fillStyle = pal.visor;
-  ctx.fillRect(cx - 0.045 * u, groundY - 0.605 * u, 0.055 * u, 0.018 * u);
+  drawWoodcutPoly(
+    ctx,
+    [
+      [cx - 0.105 * u, groundY - 0.03 * u],
+      [cx + 0.105 * u, groundY - 0.03 * u],
+      [cx + 0.08 * u, groundY - 0.56 * u],
+      [cx - 0.08 * u, groundY - 0.56 * u],
+    ],
+    {
+      fill: c.primary,
+      flashing,
+      hatchBox: [cx - 0.105 * u, groundY - 0.56 * u, cx + 0.105 * u, groundY - 0.03 * u],
+      hatchLit: 0.48,
+    },
+  );
 
-  ctx.fillStyle = pal.bodyMid;
-  ctx.beginPath();
-  ctx.moveTo(cx - 0.06 * u, groundY - 0.62 * u);
-  ctx.lineTo(cx + 0.06 * u, groundY - 0.62 * u);
-  ctx.lineTo(cx, groundY - 0.78 * u);
-  ctx.closePath();
-  ctx.fill();
+  if (!flashing) {
+    ctx.save();
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = LINE_WIDTHS.detail;
+    ctx.beginPath();
+    ctx.moveTo(cx - 0.035 * u, groundY - 0.34 * u);
+    ctx.lineTo(cx - 0.05 * u, groundY - 0.05 * u);
+    ctx.moveTo(cx + 0.025 * u, groundY - 0.34 * u);
+    ctx.lineTo(cx + 0.04 * u, groundY - 0.05 * u);
+    ctx.stroke();
+    ctx.restore();
 
-  ctx.strokeStyle = pal.bodyDark;
-  ctx.lineWidth = Math.max(3, 0.025 * u);
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(cx - 0.04 * u, groundY - 0.42 * u);
-  ctx.lineTo(cx - 0.19 * u, groundY - 0.56 * u);
-  ctx.stroke();
+    drawWoodcutPoly(
+      ctx,
+      [
+        [cx - 0.092 * u, groundY - 0.355 * u],
+        [cx + 0.092 * u, groundY - 0.355 * u],
+        [cx + 0.092 * u, groundY - 0.325 * u],
+        [cx - 0.092 * u, groundY - 0.325 * u],
+      ],
+      { fill: c.rope, strokeWidth: LINE_WIDTHS.detail },
+    );
+    ctx.save();
+    ctx.strokeStyle = c.rope;
+    ctx.lineWidth = LINE_WIDTHS.detail + 1;
+    ctx.beginPath();
+    ctx.moveTo(cx - 0.02 * u, groundY - 0.325 * u);
+    ctx.lineTo(cx - 0.035 * u, groundY - 0.21 * u);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  drawWoodcutPoly(
+    ctx,
+    [
+      [cx - 0.10 * u, groundY - 0.49 * u],
+      [cx + 0.10 * u, groundY - 0.49 * u],
+      [cx + 0.075 * u, groundY - 0.58 * u],
+      [cx - 0.075 * u, groundY - 0.58 * u],
+    ],
+    {
+      fill: c.trim,
+      flashing,
+      hatchBox: [cx - 0.10 * u, groundY - 0.58 * u, cx + 0.10 * u, groundY - 0.49 * u],
+      hatchLit: 0.45,
+    },
+  );
+
+  drawWoodcutPoly(
+    ctx,
+    [
+      [cx - 0.075 * u, groundY - 0.57 * u],
+      [cx + 0.075 * u, groundY - 0.57 * u],
+      [cx + 0.062 * u, groundY - 0.71 * u],
+      [cx + 0.014 * u, groundY - 0.84 * u],
+      [cx - 0.062 * u, groundY - 0.69 * u],
+    ],
+    {
+      fill: c.hood,
+      flashing,
+      hatchBox: [cx - 0.075 * u, groundY - 0.84 * u, cx + 0.075 * u, groundY - 0.57 * u],
+      hatchLit: 0.48,
+    },
+  );
+
+  if (!flashing) {
+    drawWoodcutPoly(
+      ctx,
+      [
+        [cx - 0.058 * u, groundY - 0.59 * u],
+        [cx - 0.004 * u, groundY - 0.59 * u],
+        [cx - 0.008 * u, groundY - 0.68 * u],
+        [cx - 0.052 * u, groundY - 0.665 * u],
+      ],
+      { fill: c.faceShadow, strokeWidth: LINE_WIDTHS.detail },
+    );
+    ctx.save();
+    ctx.fillStyle = c.eyeGlint;
+    ctx.fillRect(cx - 0.044 * u, groundY - 0.642 * u, 0.028 * u, 0.013 * u);
+    ctx.restore();
+  }
+
+  drawRotatedWoodcutShaft(
+    ctx,
+    cx - 0.03 * u,
+    groundY - 0.25 * u,
+    cx - 0.22 * u,
+    groundY - 0.66 * u,
+    0.028 * u,
+    c.haft,
+    flashing,
+  );
+
+  drawWoodcutPoly(
+    ctx,
+    [
+      [cx - 0.05 * u, groundY - 0.50 * u],
+      [cx - 0.165 * u, groundY - 0.555 * u],
+      [cx - 0.175 * u, groundY - 0.51 * u],
+      [cx - 0.055 * u, groundY - 0.445 * u],
+    ],
+    { fill: c.primary, flashing },
+  );
 
   ctx.save();
-  ctx.translate(cx - 0.19 * u, groundY - 0.56 * u);
-  ctx.rotate(-0.6);
-  ctx.fillStyle = pal.metal;
-  ctx.fillRect(-0.045 * u, -0.035 * u, 0.09 * u, 0.07 * u);
-  ctx.fillStyle = pal.accent;
-  ctx.beginPath();
-  ctx.moveTo(-0.045 * u, -0.02 * u);
-  ctx.lineTo(-0.07 * u, 0);
-  ctx.lineTo(-0.045 * u, 0.02 * u);
-  ctx.closePath();
-  ctx.fill();
+  ctx.translate(cx - 0.22 * u, groundY - 0.66 * u);
+  ctx.rotate(-0.44);
+  drawWoodcutPoly(
+    ctx,
+    [
+      [-0.062 * u, -0.042 * u],
+      [0.032 * u, -0.042 * u],
+      [0.032 * u, 0.042 * u],
+      [-0.062 * u, 0.042 * u],
+    ],
+    {
+      fill: c.metal,
+      flashing,
+      hatchBox: [-0.062 * u, -0.042 * u, 0.032 * u, 0.042 * u],
+      hatchLit: 0.4,
+    },
+  );
+  drawWoodcutPoly(
+    ctx,
+    [
+      [0.032 * u, -0.022 * u],
+      [0.072 * u, 0],
+      [0.032 * u, 0.022 * u],
+    ],
+    { fill: c.metal, flashing },
+  );
+  if (!flashing) {
+    ctx.strokeStyle = c.metalEdge;
+    ctx.lineWidth = LINE_WIDTHS.bladeHighlight;
+    ctx.beginPath();
+    ctx.moveTo(-0.062 * u, -0.04 * u);
+    ctx.lineTo(-0.062 * u, 0.04 * u);
+    ctx.stroke();
+  }
   ctx.restore();
 
-  return groundY - 0.78 * u;
+  if (vulnerable && !flashing) {
+    drawVulnerableCracks(
+      ctx,
+      cx,
+      groundY,
+      0.08 * u,
+      groundY - 0.56 * u,
+      groundY - 0.08 * u,
+      u,
+    );
+  }
+
+  return groundY - 0.84 * u;
 }
 
 function drawShieldKnightSilhouette(
@@ -445,94 +805,250 @@ function drawShieldKnightSilhouette(
   cx: number,
   groundY: number,
   u: number,
-  pal: Palette,
   shield: number,
   flashing: boolean,
   shieldGlinting: boolean,
+  vulnerable: boolean,
 ): number {
-  ctx.fillStyle = pal.bodyDark;
-  ctx.fillRect(cx - 0.11 * u, groundY - 0.28 * u, 0.08 * u, 0.28 * u);
-  ctx.fillRect(cx + 0.03 * u, groundY - 0.28 * u, 0.08 * u, 0.28 * u);
+  const c = PALETTE.enemies.shield_knight;
 
-  ctx.fillStyle = pal.bodyMid;
-  ctx.fillRect(cx - 0.14 * u, groundY - 0.64 * u, 0.28 * u, 0.37 * u);
+  drawGroundShadow(ctx, cx - 0.02 * u, groundY, 0.22 * u, u);
 
-  ctx.fillStyle = pal.bodyLight;
-  ctx.fillRect(cx - 0.17 * u, groundY - 0.65 * u, 0.1 * u, 0.085 * u);
-  ctx.fillRect(cx + 0.07 * u, groundY - 0.65 * u, 0.1 * u, 0.085 * u);
+  drawWoodcutPoly(
+    ctx,
+    [
+      [cx - 0.115 * u, groundY - 0.29 * u],
+      [cx - 0.025 * u, groundY - 0.29 * u],
+      [cx - 0.025 * u, groundY],
+      [cx - 0.125 * u, groundY],
+    ],
+    { fill: c.armorDark, flashing },
+  );
+  drawWoodcutPoly(
+    ctx,
+    [
+      [cx + 0.025 * u, groundY - 0.29 * u],
+      [cx + 0.115 * u, groundY - 0.29 * u],
+      [cx + 0.125 * u, groundY],
+      [cx + 0.025 * u, groundY],
+    ],
+    {
+      fill: c.armorDark,
+      flashing,
+      hatchBox: [cx + 0.025 * u, groundY - 0.29 * u, cx + 0.125 * u, groundY],
+      hatchLit: 0.3,
+    },
+  );
 
-  ctx.fillStyle = pal.metal;
-  ctx.fillRect(cx - 0.075 * u, groundY - 0.8 * u, 0.15 * u, 0.16 * u);
-  ctx.fillStyle = pal.visor;
-  ctx.fillRect(cx - 0.06 * u, groundY - 0.75 * u, 0.09 * u, 0.022 * u);
-  ctx.fillRect(cx - 0.025 * u, groundY - 0.75 * u, 0.02 * u, 0.075 * u);
+  drawWoodcutPoly(
+    ctx,
+    [
+      [cx - 0.145 * u, groundY - 0.64 * u],
+      [cx + 0.145 * u, groundY - 0.64 * u],
+      [cx + 0.135 * u, groundY - 0.26 * u],
+      [cx - 0.135 * u, groundY - 0.26 * u],
+    ],
+    {
+      fill: c.primary,
+      flashing,
+      hatchBox: [cx - 0.145 * u, groundY - 0.64 * u, cx + 0.145 * u, groundY - 0.26 * u],
+      hatchLit: 0.48,
+    },
+  );
 
-  ctx.fillStyle = pal.accent;
-  ctx.beginPath();
-  ctx.moveTo(cx - 0.02 * u, groundY - 0.8 * u);
-  ctx.lineTo(cx + 0.05 * u, groundY - 0.88 * u);
-  ctx.lineTo(cx + 0.08 * u, groundY - 0.8 * u);
-  ctx.closePath();
-  ctx.fill();
+  drawWoodcutPoly(
+    ctx,
+    [
+      [cx - 0.185 * u, groundY - 0.665 * u],
+      [cx - 0.075 * u, groundY - 0.665 * u],
+      [cx - 0.075 * u, groundY - 0.56 * u],
+      [cx - 0.18 * u, groundY - 0.56 * u],
+    ],
+    {
+      fill: c.armorLight,
+      flashing,
+      hatchBox: [cx - 0.185 * u, groundY - 0.665 * u, cx - 0.075 * u, groundY - 0.56 * u],
+      hatchLit: 0.6,
+    },
+  );
+  drawWoodcutPoly(
+    ctx,
+    [
+      [cx + 0.075 * u, groundY - 0.665 * u],
+      [cx + 0.185 * u, groundY - 0.665 * u],
+      [cx + 0.18 * u, groundY - 0.56 * u],
+      [cx + 0.075 * u, groundY - 0.56 * u],
+    ],
+    {
+      fill: c.armorLight,
+      flashing,
+      hatchBox: [cx + 0.075 * u, groundY - 0.665 * u, cx + 0.185 * u, groundY - 0.56 * u],
+      hatchLit: 0.35,
+    },
+  );
 
-  ctx.strokeStyle = pal.bodyDark;
-  ctx.lineWidth = Math.max(3, 0.025 * u);
-  ctx.beginPath();
-  ctx.moveTo(cx + 0.11 * u, groundY - 0.52 * u);
-  ctx.lineTo(cx + 0.19 * u, groundY - 0.67 * u);
-  ctx.stroke();
-  ctx.fillStyle = pal.metal;
-  ctx.fillRect(cx + 0.16 * u, groundY - 0.71 * u, 0.07 * u, 0.07 * u);
+  drawWoodcutPoly(
+    ctx,
+    [
+      [cx - 0.08 * u, groundY - 0.65 * u],
+      [cx + 0.08 * u, groundY - 0.65 * u],
+      [cx + 0.076 * u, groundY - 0.805 * u],
+      [cx, groundY - 0.85 * u],
+      [cx - 0.076 * u, groundY - 0.805 * u],
+    ],
+    {
+      fill: c.helm,
+      flashing,
+      hatchBox: [cx - 0.08 * u, groundY - 0.85 * u, cx + 0.08 * u, groundY - 0.65 * u],
+      hatchLit: 0.52,
+    },
+  );
 
-  const shX = cx - 0.23 * u;
-  const shY = groundY - 0.63 * u;
-  const shW = 0.125 * u;
-  const shH = 0.55 * u;
+  drawWoodcutPoly(
+    ctx,
+    [
+      [cx - 0.015 * u, groundY - 0.835 * u],
+      [cx + 0.032 * u, groundY - 0.90 * u],
+      [cx + 0.068 * u, groundY - 0.815 * u],
+      [cx + 0.02 * u, groundY - 0.825 * u],
+    ],
+    { fill: c.crest, flashing },
+  );
 
-  if (shield > 0) {
-    ctx.fillStyle =
-      flashing || shieldGlinting ? '#ffffff' : '#e2e8f0';
-    ctx.beginPath();
-    ctx.moveTo(shX, shY + 0.05 * u);
-    ctx.lineTo(shX + shW / 2, shY);
-    ctx.lineTo(shX + shW, shY + 0.05 * u);
-    ctx.lineTo(shX + shW, shY + shH - 0.07 * u);
-    ctx.lineTo(shX + shW / 2, shY + shH);
-    ctx.lineTo(shX, shY + shH - 0.07 * u);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.strokeStyle = shieldGlinting ? '#ffffff' : '#94a3b8';
-    ctx.lineWidth = 2.5;
-    ctx.stroke();
-
-    if (!flashing && !shieldGlinting) {
-      ctx.fillStyle = '#cbd5e1';
-      ctx.fillRect(
-        shX + shW * 0.42,
-        shY + 0.06 * u,
-        shW * 0.16,
-        shH - 0.13 * u,
-      );
-      ctx.fillRect(
-        shX + 0.015 * u,
-        shY + shH * 0.34,
-        shW - 0.03 * u,
-        0.03 * u,
-      );
-    }
-  } else {
+  if (!flashing) {
     ctx.save();
-    ctx.fillStyle = flashing ? '#ffffff' : '#334155';
-    ctx.fillRect(shX + 0.01 * u, shY + shH * 0.45, shW * 0.72, shH * 0.42);
-    ctx.strokeStyle = '#64748b';
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash([4, 3]);
-    ctx.strokeRect(shX, shY, shW, shH);
+    ctx.fillStyle = c.visor;
+    ctx.fillRect(cx - 0.062 * u, groundY - 0.77 * u, 0.098 * u, 0.024 * u);
+    ctx.fillRect(cx - 0.026 * u, groundY - 0.77 * u, 0.022 * u, 0.076 * u);
     ctx.restore();
   }
 
-  return groundY - 0.88 * u;
+  drawRotatedWoodcutShaft(
+    ctx,
+    cx + 0.125 * u,
+    groundY - 0.52 * u,
+    cx + 0.20 * u,
+    groundY - 0.685 * u,
+    0.026 * u,
+    c.haft,
+    flashing,
+  );
+  drawWoodcutPoly(
+    ctx,
+    [
+      [cx + 0.165 * u, groundY - 0.73 * u],
+      [cx + 0.238 * u, groundY - 0.73 * u],
+      [cx + 0.238 * u, groundY - 0.655 * u],
+      [cx + 0.165 * u, groundY - 0.655 * u],
+    ],
+    {
+      fill: c.armorLight,
+      flashing,
+      hatchBox: [cx + 0.165 * u, groundY - 0.73 * u, cx + 0.238 * u, groundY - 0.655 * u],
+      hatchLit: 0.45,
+    },
+  );
+
+  const shX = cx - 0.255 * u;
+  const shY = groundY - 0.65 * u;
+  const shW = 0.155 * u;
+  const shH = 0.61 * u;
+
+  if (shield > 0) {
+    const shieldPts: [number, number][] = [
+      [shX, shY + 0.055 * u],
+      [shX + shW / 2, shY],
+      [shX + shW, shY + 0.055 * u],
+      [shX + shW, shY + shH - 0.085 * u],
+      [shX + shW / 2, shY + shH],
+      [shX, shY + shH - 0.085 * u],
+    ];
+    const fill =
+      flashing || shieldGlinting ? PALETTE.status.flashFill : c.shieldBody;
+    drawWoodcutPoly(ctx, shieldPts, {
+      fill,
+      flashing: flashing || shieldGlinting,
+      hatchBox: [shX, shY, shX + shW, shY + shH],
+      hatchLit: 0.42,
+    });
+
+    if (!flashing && !shieldGlinting) {
+      ctx.save();
+      const pad = 0.015 * u;
+      ctx.strokeStyle = c.shieldRim;
+      ctx.lineWidth = LINE_WIDTHS.bladeHighlight;
+      ctx.beginPath();
+      ctx.moveTo(shX + pad, shY + 0.065 * u);
+      ctx.lineTo(shX + shW / 2, shY + pad);
+      ctx.lineTo(shX + shW - pad, shY + 0.065 * u);
+      ctx.lineTo(shX + shW - pad, shY + shH - 0.092 * u);
+      ctx.lineTo(shX + shW / 2, shY + shH - pad);
+      ctx.lineTo(shX + pad, shY + shH - 0.092 * u);
+      ctx.closePath();
+      ctx.stroke();
+
+      ctx.fillStyle = c.shieldCross;
+      ctx.strokeStyle = PALETTE.ink;
+      ctx.lineWidth = LINE_WIDTHS.detail;
+      const crossV = shW * 0.16;
+      const crossH = 0.028 * u;
+      ctx.fillRect(
+        shX + shW / 2 - crossV / 2,
+        shY + 0.075 * u,
+        crossV,
+        shH - 0.16 * u,
+      );
+      ctx.fillRect(
+        shX + 0.025 * u,
+        shY + shH * 0.34,
+        shW - 0.05 * u,
+        crossH,
+      );
+
+      ctx.beginPath();
+      ctx.moveTo(shX + 0.022 * u, shY + shH * 0.56);
+      ctx.lineTo(shX + shW - 0.022 * u, shY + shH * 0.72);
+      ctx.moveTo(shX + shW - 0.022 * u, shY + shH * 0.56);
+      ctx.lineTo(shX + 0.022 * u, shY + shH * 0.72);
+      ctx.stroke();
+      ctx.restore();
+    }
+  } else {
+    drawWoodcutPoly(
+      ctx,
+      [
+        [shX + 0.012 * u, shY + shH * 0.52],
+        [shX + shW * 0.42, shY + shH * 0.45],
+        [shX + shW * 0.84, shY + shH * 0.56],
+        [shX + shW * 0.84, shY + shH - 0.08 * u],
+        [shX + shW * 0.46, shY + shH - 0.02 * u],
+        [shX + 0.012 * u, shY + shH - 0.08 * u],
+      ],
+      { fill: c.shieldBroken, flashing },
+    );
+    if (!flashing) {
+      ctx.save();
+      ctx.strokeStyle = c.shieldBrokenEdge;
+      ctx.lineWidth = LINE_WIDTHS.detail;
+      ctx.setLineDash([4, 3]);
+      ctx.strokeRect(shX, shY, shW, shH);
+      ctx.restore();
+    }
+  }
+
+  if (vulnerable && !flashing) {
+    drawVulnerableCracks(
+      ctx,
+      cx,
+      groundY,
+      0.13 * u,
+      groundY - 0.64 * u,
+      groundY - 0.26 * u,
+      u,
+    );
+  }
+
+  return groundY - 0.90 * u;
 }
 
 function drawExecutionerSilhouette(
@@ -540,86 +1056,242 @@ function drawExecutionerSilhouette(
   cx: number,
   groundY: number,
   u: number,
-  pal: Palette,
   flashing: boolean,
+  vulnerable: boolean,
 ): number {
-  ctx.fillStyle = pal.bodyDark;
-  ctx.fillRect(cx - 0.14 * u, groundY - 0.32 * u, 0.105 * u, 0.32 * u);
-  ctx.fillRect(cx + 0.035 * u, groundY - 0.32 * u, 0.105 * u, 0.32 * u);
+  const c = PALETTE.enemies.executioner;
 
-  ctx.fillStyle = pal.bodyMid;
-  ctx.fillRect(cx - 0.18 * u, groundY - 0.76 * u, 0.36 * u, 0.45 * u);
+  drawGroundShadow(ctx, cx, groundY, 0.28 * u, u);
 
-  ctx.fillStyle = pal.bodyLight;
-  ctx.fillRect(cx - 0.22 * u, groundY - 0.77 * u, 0.13 * u, 0.11 * u);
-  ctx.fillRect(cx + 0.09 * u, groundY - 0.77 * u, 0.13 * u, 0.11 * u);
+  drawWoodcutPoly(
+    ctx,
+    [
+      [cx - 0.145 * u, groundY - 0.24 * u],
+      [cx - 0.04 * u, groundY - 0.24 * u],
+      [cx - 0.04 * u, groundY],
+      [cx - 0.155 * u, groundY],
+    ],
+    { fill: c.hood, flashing },
+  );
+  drawWoodcutPoly(
+    ctx,
+    [
+      [cx + 0.04 * u, groundY - 0.24 * u],
+      [cx + 0.145 * u, groundY - 0.24 * u],
+      [cx + 0.155 * u, groundY],
+      [cx + 0.04 * u, groundY],
+    ],
+    { fill: c.hood, flashing },
+  );
 
-  ctx.fillStyle = pal.metal;
-  ctx.beginPath();
-  ctx.moveTo(cx - 0.2 * u, groundY - 0.77 * u);
-  ctx.lineTo(cx - 0.24 * u, groundY - 0.85 * u);
-  ctx.lineTo(cx - 0.14 * u, groundY - 0.77 * u);
-  ctx.closePath();
-  ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(cx + 0.2 * u, groundY - 0.77 * u);
-  ctx.lineTo(cx + 0.24 * u, groundY - 0.85 * u);
-  ctx.lineTo(cx + 0.14 * u, groundY - 0.77 * u);
-  ctx.closePath();
-  ctx.fill();
+  drawWoodcutPoly(
+    ctx,
+    [
+      [cx - 0.24 * u, groundY - 0.12 * u],
+      [cx + 0.24 * u, groundY - 0.12 * u],
+      [cx + 0.20 * u, groundY - 0.79 * u],
+      [cx - 0.20 * u, groundY - 0.79 * u],
+    ],
+    {
+      fill: c.primary,
+      flashing,
+      hatchBox: [cx - 0.24 * u, groundY - 0.79 * u, cx + 0.24 * u, groundY - 0.12 * u],
+      hatchLit: 0.45,
+    },
+  );
 
-  ctx.fillStyle = pal.bodyLight;
-  ctx.fillRect(cx - 0.085 * u, groundY - 0.94 * u, 0.17 * u, 0.18 * u);
-
-  ctx.fillStyle = pal.metal;
-  ctx.beginPath();
-  ctx.moveTo(cx - 0.08 * u, groundY - 0.94 * u);
-  ctx.lineTo(cx - 0.13 * u, groundY - 1.02 * u);
-  ctx.lineTo(cx - 0.04 * u, groundY - 0.94 * u);
-  ctx.closePath();
-  ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(cx + 0.08 * u, groundY - 0.94 * u);
-  ctx.lineTo(cx + 0.13 * u, groundY - 1.02 * u);
-  ctx.lineTo(cx + 0.04 * u, groundY - 0.94 * u);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.fillStyle = pal.visor;
-  ctx.fillRect(cx - 0.07 * u, groundY - 0.88 * u, 0.11 * u, 0.03 * u);
   if (!flashing) {
-    ctx.fillStyle = '#ef4444';
-    ctx.fillRect(cx - 0.06 * u, groundY - 0.872 * u, 0.03 * u, 0.015 * u);
-    ctx.fillRect(cx - 0.005 * u, groundY - 0.872 * u, 0.03 * u, 0.015 * u);
+    ctx.save();
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = LINE_WIDTHS.detail;
+    ctx.beginPath();
+    ctx.moveTo(cx - 0.09 * u, groundY - 0.34 * u);
+    ctx.lineTo(cx - 0.12 * u, groundY - 0.14 * u);
+    ctx.moveTo(cx + 0.07 * u, groundY - 0.34 * u);
+    ctx.lineTo(cx + 0.10 * u, groundY - 0.14 * u);
+    ctx.stroke();
+    ctx.restore();
+
+    drawWoodcutPoly(
+      ctx,
+      [
+        [cx - 0.222 * u, groundY - 0.375 * u],
+        [cx + 0.222 * u, groundY - 0.375 * u],
+        [cx + 0.222 * u, groundY - 0.33 * u],
+        [cx - 0.222 * u, groundY - 0.33 * u],
+      ],
+      { fill: c.belt, strokeWidth: LINE_WIDTHS.detail },
+    );
+    drawWoodcutPoly(
+      ctx,
+      [
+        [cx - 0.032 * u, groundY - 0.386 * u],
+        [cx + 0.032 * u, groundY - 0.386 * u],
+        [cx + 0.032 * u, groundY - 0.319 * u],
+        [cx - 0.032 * u, groundY - 0.319 * u],
+      ],
+      { fill: c.buckle, strokeWidth: LINE_WIDTHS.detail },
+    );
   }
 
-  ctx.strokeStyle = pal.bodyDark;
-  ctx.lineWidth = Math.max(4, 0.035 * u);
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(cx - 0.12 * u, groundY - 0.08 * u);
-  ctx.lineTo(cx - 0.21 * u, groundY - 0.9 * u);
-  ctx.stroke();
+  drawWoodcutPoly(
+    ctx,
+    [
+      [cx - 0.18 * u, groundY - 0.73 * u],
+      [cx + 0.18 * u, groundY - 0.73 * u],
+      [cx + 0.11 * u, groundY - 0.805 * u],
+      [cx - 0.11 * u, groundY - 0.805 * u],
+    ],
+    {
+      fill: c.hood,
+      flashing,
+      hatchBox: [cx - 0.18 * u, groundY - 0.805 * u, cx + 0.18 * u, groundY - 0.73 * u],
+      hatchLit: 0.45,
+    },
+  );
 
-  ctx.fillStyle = pal.metal;
-  ctx.beginPath();
-  ctx.moveTo(cx - 0.2 * u, groundY - 0.88 * u);
-  ctx.lineTo(cx - 0.34 * u, groundY - 0.94 * u);
-  ctx.lineTo(cx - 0.36 * u, groundY - 0.59 * u);
-  ctx.lineTo(cx - 0.26 * u, groundY - 0.59 * u);
-  ctx.lineTo(cx - 0.26 * u, groundY - 0.65 * u);
-  ctx.lineTo(cx - 0.19 * u, groundY - 0.67 * u);
-  ctx.closePath();
-  ctx.fill();
+  drawWoodcutPoly(
+    ctx,
+    [
+      [cx - 0.115 * u, groundY - 0.77 * u],
+      [cx + 0.115 * u, groundY - 0.77 * u],
+      [cx + 0.08 * u, groundY - 0.895 * u],
+      [cx, groundY - 1.03 * u],
+      [cx - 0.08 * u, groundY - 0.895 * u],
+    ],
+    {
+      fill: c.hood,
+      flashing,
+      hatchBox: [cx - 0.115 * u, groundY - 1.03 * u, cx + 0.115 * u, groundY - 0.77 * u],
+      hatchLit: 0.46,
+    },
+  );
 
-  ctx.strokeStyle = pal.accent;
-  ctx.lineWidth = 2.5;
-  ctx.beginPath();
-  ctx.moveTo(cx - 0.34 * u, groundY - 0.94 * u);
-  ctx.lineTo(cx - 0.36 * u, groundY - 0.59 * u);
-  ctx.stroke();
+  if (!flashing) {
+    drawWoodcutPoly(
+      ctx,
+      [
+        [cx - 0.068 * u, groundY - 0.875 * u],
+        [cx - 0.014 * u, groundY - 0.862 * u],
+        [cx - 0.018 * u, groundY - 0.838 * u],
+        [cx - 0.06 * u, groundY - 0.846 * u],
+      ],
+      { fill: c.eyeSlit, strokeWidth: LINE_WIDTHS.thin },
+    );
+    drawWoodcutPoly(
+      ctx,
+      [
+        [cx + 0.068 * u, groundY - 0.875 * u],
+        [cx + 0.014 * u, groundY - 0.862 * u],
+        [cx + 0.018 * u, groundY - 0.838 * u],
+        [cx + 0.06 * u, groundY - 0.846 * u],
+      ],
+      { fill: c.eyeSlit, strokeWidth: LINE_WIDTHS.thin },
+    );
+  }
 
-  return groundY - 1.02 * u;
+  drawRotatedWoodcutShaft(
+    ctx,
+    cx - 0.17 * u,
+    groundY - 0.22 * u,
+    cx + 0.15 * u,
+    groundY - 0.91 * u,
+    0.036 * u,
+    c.haft,
+    flashing,
+  );
+
+  drawWoodcutPoly(
+    ctx,
+    [
+      [cx - 0.19 * u, groundY - 0.76 * u],
+      [cx - 0.11 * u, groundY - 0.46 * u],
+      [cx - 0.06 * u, groundY - 0.48 * u],
+      [cx - 0.13 * u, groundY - 0.77 * u],
+    ],
+    { fill: c.robeLight, flashing },
+  );
+  drawWoodcutPoly(
+    ctx,
+    [
+      [cx + 0.19 * u, groundY - 0.76 * u],
+      [cx + 0.045 * u, groundY - 0.61 * u],
+      [cx + 0.005 * u, groundY - 0.645 * u],
+      [cx + 0.145 * u, groundY - 0.785 * u],
+    ],
+    { fill: c.robeLight, flashing },
+  );
+
+  const bx = cx + 0.125 * u;
+  const by = groundY - 0.86 * u;
+  applyWoodcutPath(
+    ctx,
+    () => {
+      ctx.beginPath();
+      ctx.moveTo(bx - 0.01 * u, by - 0.055 * u);
+      ctx.lineTo(bx + 0.175 * u, by - 0.115 * u);
+      ctx.quadraticCurveTo(
+        bx + 0.285 * u,
+        by + 0.055 * u,
+        bx + 0.155 * u,
+        by + 0.26 * u,
+      );
+      ctx.lineTo(bx - 0.025 * u, by + 0.09 * u);
+      ctx.quadraticCurveTo(
+        bx + 0.03 * u,
+        by + 0.02 * u,
+        bx - 0.01 * u,
+        by - 0.055 * u,
+      );
+      ctx.closePath();
+    },
+    {
+      fill: c.blade,
+      flashing,
+      hatchBox: [bx - 0.025 * u, by - 0.115 * u, bx + 0.23 * u, by + 0.26 * u],
+      hatchLit: 0.72,
+      hatchSide: 'left',
+    },
+  );
+
+  if (!flashing) {
+    ctx.save();
+    ctx.strokeStyle = c.bladeEdge;
+    ctx.lineWidth = LINE_WIDTHS.bladeHighlight;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(bx + 0.168 * u, by - 0.105 * u);
+    ctx.quadraticCurveTo(
+      bx + 0.272 * u,
+      by + 0.055 * u,
+      bx + 0.15 * u,
+      by + 0.245 * u,
+    );
+    ctx.stroke();
+
+    ctx.fillStyle = PALETTE.battlefield.skyTop;
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = LINE_WIDTHS.detail;
+    ctx.beginPath();
+    ctx.arc(bx + 0.10 * u, by + 0.04 * u, 0.026 * u, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  if (vulnerable && !flashing) {
+    drawVulnerableCracks(
+      ctx,
+      cx,
+      groundY,
+      0.19 * u,
+      groundY - 0.78 * u,
+      groundY - 0.16 * u,
+      u,
+    );
+  }
+
+  return groundY - 1.03 * u;
 }
 
 export function drawEnemySilhouette(
@@ -633,41 +1305,62 @@ export function drawEnemySilhouette(
 ): number {
   const { W, groundY, Hz, stump } = layout;
   const u = Math.min(Hz, 0.55 * W);
-  const pal = getEnemyPalette(flashing, enemy?.phase);
+  const vulnerable = enemy?.phase === 'vulnerable';
 
   ctx.save();
 
   let topY: number;
   if (enemyId === 'penitent') {
-    topY = drawPenitentSilhouette(ctx, centerX, groundY, u, pal);
+    topY = drawPenitentSilhouette(
+      ctx,
+      centerX,
+      groundY,
+      u,
+      flashing,
+      vulnerable,
+    );
   } else if (enemyId === 'shield_knight') {
     topY = drawShieldKnightSilhouette(
       ctx,
       centerX,
       groundY,
       u,
-      pal,
       enemy?.shield ?? 0,
       flashing,
       pulse.shieldGlinting,
+      vulnerable,
     );
   } else if (enemyId === 'executioner') {
-    topY = drawExecutionerSilhouette(ctx, centerX, groundY, u, pal, flashing);
+    topY = drawExecutionerSilhouette(
+      ctx,
+      centerX,
+      groundY,
+      u,
+      flashing,
+      vulnerable,
+    );
   } else {
-    ctx.fillStyle = flashing ? '#ffffff' : '#6b6b6b';
-    ctx.fillRect(
-      centerX - stump.w / 2,
-      groundY - stump.h,
-      stump.w,
-      stump.h,
+    drawWoodcutPoly(
+      ctx,
+      [
+        [centerX - stump.w / 2, groundY - stump.h],
+        [centerX + stump.w / 2, groundY - stump.h],
+        [centerX + stump.w / 2, groundY],
+        [centerX - stump.w / 2, groundY],
+      ],
+      { fill: PALETTE.enemies.fallback, flashing },
     );
     topY = groundY - stump.h;
   }
 
+  if (enemy?.phase === 'stunned') {
+    topY = drawStunnedStarRing(ctx, centerX, topY, u, enemy.phaseElapsedMs);
+  }
+
   if (pulse.parryRingAlpha > 0) {
     ctx.globalAlpha = pulse.parryRingAlpha * 0.85;
-    ctx.strokeStyle = '#79c0ff';
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = PALETTE.status.parryRing;
+    ctx.lineWidth = LINE_WIDTHS.parryRing;
     ctx.beginPath();
     ctx.arc(
       centerX,
@@ -681,8 +1374,8 @@ export function drawEnemySilhouette(
 
   if (pulse.shatterRingAlpha > 0) {
     ctx.globalAlpha = pulse.shatterRingAlpha * 0.9;
-    ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = PALETTE.status.shatterRing;
+    ctx.lineWidth = LINE_WIDTHS.shatterRing;
     ctx.beginPath();
     ctx.arc(
       centerX - 0.16 * u,
@@ -707,23 +1400,6 @@ const PHASE_LABEL_CN: Record<EnemyPhase, string> = {
   stunned: '眩晕',
   vulnerable: '虚弱',
 };
-
-function getPhaseColor(phase: EnemyPhase): string {
-  switch (phase) {
-    case 'windup_melee':
-      return '#facc15';
-    case 'windup_aoe':
-      return '#f87171';
-    case 'channel_heal':
-      return '#4ade80';
-    case 'stunned':
-      return '#60a5fa';
-    case 'vulnerable':
-      return '#fbbf24';
-    default:
-      return '#d4d4d8';
-  }
-}
 
 export function drawEnemyOverheadHud(
   ctx: CanvasRenderingContext2D,
@@ -756,12 +1432,18 @@ export function drawEnemyOverheadHud(
     const h = 9;
     const y = cursorY - h;
     const ratio = clamp(enemy.phaseElapsedMs / enemy.phaseDurationMs, 0, 1);
-    ctx.fillStyle = '#18181b';
+    ctx.fillStyle = PALETTE.hud.barTrack;
     ctx.fillRect(barX, y, barW, h);
-    ctx.fillStyle = enemy.phase === 'windup_aoe' ? '#ef4444' : '#facc15';
+    ctx.fillStyle =
+      enemy.phase === 'windup_aoe'
+        ? PALETTE.hud.windupAoeFill
+        : PALETTE.hud.windupMeleeFill;
     ctx.fillRect(barX, y, barW * ratio, h);
-    ctx.strokeStyle = enemy.phase === 'windup_aoe' ? '#fca5a5' : '#f59e0b';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle =
+      enemy.phase === 'windup_aoe'
+        ? PALETTE.hud.windupAoeBorder
+        : PALETTE.hud.windupMeleeBorder;
+    ctx.lineWidth = LINE_WIDTHS.barOutline;
     ctx.strokeRect(barX, y, barW, h);
     cursorY = y - 5;
   }
@@ -771,14 +1453,15 @@ export function drawEnemyOverheadHud(
     const y = cursorY - h;
     const maxS = Math.max(1, enemy.maxShield);
     const ratio = clamp(enemy.shield / maxS, 0, 1);
-    ctx.fillStyle = '#18181b';
+    ctx.fillStyle = PALETTE.hud.barTrack;
     ctx.fillRect(barX, y, barW, h);
     if (ratio > 0) {
-      ctx.fillStyle = '#f8fafc';
+      ctx.fillStyle = PALETTE.hud.shieldFill;
       ctx.fillRect(barX, y, barW * ratio, h);
     }
-    ctx.strokeStyle = enemy.shield > 0 ? '#cbd5e1' : '#52525b';
-    ctx.lineWidth = 1;
+    ctx.strokeStyle =
+      enemy.shield > 0 ? PALETTE.hud.barBorder : PALETTE.hud.shieldBrokenBorder;
+    ctx.lineWidth = LINE_WIDTHS.barOutline;
     ctx.strokeRect(barX, y, barW, h);
     cursorY = y - 4;
   }
@@ -786,14 +1469,14 @@ export function drawEnemyOverheadHud(
   const hpH = 12;
   const hpY = cursorY - hpH;
   const hpRatio = clamp(enemy.hp / Math.max(1, enemy.maxHp), 0, 1);
-  ctx.fillStyle = '#18181b';
+  ctx.fillStyle = PALETTE.hud.barTrack;
   ctx.fillRect(barX, hpY, barW, hpH);
   if (hpRatio > 0) {
-    ctx.fillStyle = '#dc2626';
+    ctx.fillStyle = PALETTE.hud.enemyHpFill;
     ctx.fillRect(barX, hpY, barW * hpRatio, hpH);
   }
-  ctx.strokeStyle = '#71717a';
-  ctx.lineWidth = 1;
+  ctx.strokeStyle = PALETTE.hud.barBorder;
+  ctx.lineWidth = LINE_WIDTHS.barOutline;
   ctx.strokeRect(barX, hpY, barW, hpH);
 
   const hpText =
@@ -803,7 +1486,7 @@ export function drawEnemyOverheadHud(
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   fitBattleFont(ctx, hpText, 10, barW - 4, true);
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = PALETTE.hud.hpText;
   ctx.fillText(hpText, barX + barW / 2, hpY + hpH / 2);
 
   cursorY = hpY - 4;
@@ -823,17 +1506,20 @@ export function drawEnemyOverheadHud(
   const pillX = clamp(Math.round(textX - pillW / 2), 4, W - pillW - 4);
   const pillY = cursorY - 30;
 
-  ctx.fillStyle = 'rgba(18, 18, 22, 0.78)';
+  ctx.fillStyle = PALETTE.hud.enemyPillBg;
   ctx.fillRect(pillX, pillY, pillW, 29);
+  ctx.strokeStyle = PALETTE.hud.enemyPillBorder;
+  ctx.lineWidth = LINE_WIDTHS.thin;
+  ctx.strokeRect(pillX, pillY, pillW, 29);
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'bottom';
   fitBattleFont(ctx, enemy.name, 12, W - 16, true);
-  ctx.fillStyle = '#f4f4f5';
+  ctx.fillStyle = PALETTE.hud.enemyNameText;
   ctx.fillText(enemy.name, textX, cursorY - 1);
 
   fitBattleFont(ctx, phaseLabel, 11, W - 16, true);
-  ctx.fillStyle = getPhaseColor(enemy.phase);
+  ctx.fillStyle = PALETTE.hud.phaseColors[enemy.phase];
   ctx.fillText(phaseLabel, textX, cursorY - 15);
 
   ctx.restore();
@@ -849,13 +1535,13 @@ export function drawTopBattleHud(
 
   const isBoss = battle.wave === 3;
   const waveText = isBoss ? 'BOSS' : `Wave ${battle.wave}/3`;
-  ctx.fillStyle = 'rgba(20, 20, 20, 0.84)';
+  ctx.fillStyle = PALETTE.hud.panelBg;
   ctx.fillRect(hudWave.x, hudWave.y, hudWave.w, hudWave.h);
-  ctx.strokeStyle = isBoss ? '#ef4444' : '#eab308';
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = PALETTE.hud.panelBorder;
+  ctx.lineWidth = LINE_WIDTHS.hudBorder;
   ctx.strokeRect(hudWave.x, hudWave.y, hudWave.w, hudWave.h);
 
-  ctx.fillStyle = isBoss ? '#fca5a5' : '#fef08a';
+  ctx.fillStyle = isBoss ? PALETTE.hud.bossAccent : PALETTE.hud.waveAccent;
   fitBattleFont(ctx, waveText, 13, hudWave.w - 10, true);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -870,28 +1556,32 @@ export function drawTopBattleHud(
     0,
     1,
   );
-  ctx.fillStyle = 'rgba(20, 20, 20, 0.84)';
+  ctx.fillStyle = PALETTE.hud.hpTrack;
   ctx.fillRect(hudHp.x, hudHp.y, hudHp.w, hudHp.h);
 
-  const innerW = Math.max(0, hudHp.w - 4);
-  const innerH = Math.max(0, hudHp.h - 4);
+  const innerW = Math.max(0, hudHp.w - 6);
+  const innerH = Math.max(0, hudHp.h - 6);
   if (ratio > 0) {
     ctx.fillStyle =
-      ratio <= 0.25 ? '#ef4444' : ratio <= 0.5 ? '#f59e0b' : '#22c55e';
-    ctx.fillRect(hudHp.x + 2, hudHp.y + 2, innerW * ratio, innerH);
+      ratio <= 0.25
+        ? PALETTE.hud.hpLow
+        : ratio <= 0.5
+          ? PALETTE.hud.hpMid
+          : PALETTE.hud.hpHealthy;
+    ctx.fillRect(hudHp.x + 3, hudHp.y + 3, innerW * ratio, innerH);
   }
 
-  ctx.strokeStyle = ratio <= 0.25 ? '#ef4444' : '#52525b';
-  ctx.lineWidth = 1.25;
+  ctx.strokeStyle = PALETTE.hud.panelBorder;
+  ctx.lineWidth = LINE_WIDTHS.hudBorder;
   ctx.strokeRect(hudHp.x, hudHp.y, hudHp.w, hudHp.h);
 
   const hpText = `HP ${Math.ceil(battle.zombieHp)}/${battle.zombieMaxHp}`;
   fitBattleFont(ctx, hpText, 12, hudHp.w - 10, true);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#09090b';
+  ctx.fillStyle = PALETTE.hud.hpTextShadow;
   ctx.fillText(hpText, hudHp.x + hudHp.w / 2 + 1, hudHp.y + hudHp.h / 2 + 1);
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = PALETTE.hud.hpText;
   ctx.fillText(hpText, hudHp.x + hudHp.w / 2, hudHp.y + hudHp.h / 2);
 
   ctx.restore();
