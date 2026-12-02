@@ -101,3 +101,25 @@
   - **B（修改 `applyDemoRotation` 产品代码以保持 `HitTimesOrdered`）**：
     若要求 `s.hitTimes` 全局严格递增，需修改 `src/core/game-state.ts`（如 `hitTimes` 仅记录 `7.0`、或对同/倒退时间戳去重/夹紧），但这会改动 `hitsPerSec` 统计口径且违背 G-50 / `ops#47` 不改 `applyDemoRotation` 行为的约定。
 - 状态：已由用户裁定（2026-12-02，`ops#47`）：选 A。不修改 `src/core/game-state.ts` 中的 `applyDemoRotation` 行为；将原全局严格递增 `HitTimesOrdered`（`<`）移入 `verification/lockframe/expected/HitTimesOrdered.cfg` 作预期反例说明；基线与 `conformance.test.ts` 改验单条带锁判定线严格递增（`MinHitGap` / `MinSecondSawGap` / `MinSeamArcGap`）、单次 `applyDemoRotation` 的 `events` 非递减、不倒退时间戳下 `s.hitTimes` 非递减与全体 `HitTimesWindowed`；突变体 `M7`（忘写 `lastBoundary7LockMs`）改为直接断言违反 `MinHitGap`。
+
+## M5-T8-Q1（任务 M5-T8，用户试玩反馈调优需求 vs G-50/G-64 冻结边界与 `src/tuning.ts` 单文件限制）
+- 位置：`ops#53` 用户试玩反馈评论（`#issuecomment-7344990191`，基于 `ceb6ef4`）vs `docs/necro-jockey-demo/m5-plan.md` §1「明确不做」/ G-50 / G-64、`m5-tickets.md` T8 验收条件与通用门、`AGENTS.md` 冻结规则。
+- 问题：
+  用户在 `ops#53` 提交试玩反馈，要求 T8「统一两端搓盘灵敏度口径，兼顾移动控制与单区反复搓，并适当提升难度」，并提及「设计真的可以，但内容确实太少，难度一般般」。经逐文件核查，当前要求与 M5 冻结规则及 T8 边界存在以下 4 项冲突/缺口：
+  1. **`src/tuning.ts` 不含任何灵敏度或难度参数**：`src/tuning.ts`（497 行）仅包含程序化音效（`SFX`）、粒子/震屏/闪白（`VFX`、`SHAKE_MS`、`STUMP_FLASH_MS`）、HUD/横幅/选牌/结算/标题/教学布局尺寸与造型样式，无任何搓盘输入增益、伤害、HP、蓄力/间隔、过热或弹反窗口常量。而 `m5-plan.md` G-64 与 `ops#53` 规定 T8「只改 `src/tuning.ts`」，`AGENTS.md` 与 G-50 明确「不改 `combat-config.ts`、`config.ts` 里的冻结数值」。
+  2. **两端搓盘灵敏度位于 `src/config.ts` 与 `src/input/turntable-input.ts`，且存在线性取舍**：
+     - Mac 触控板 `wheel` 走 `computeWheelDeltaTheta`（`src/input/turntable-input.ts:38-45`），读取 `src/config.ts` 的 `WHEEL_SENSITIVITY_PX = 220` 与 `WHEEL_RELEASE_MS = 140`；macOS 双指滑动带高 DPI 与系统惯性，轻划即可连续输出数百至上千像素增量（`2π ≈ 1382 px`），便于在 `move`（`0~4` 帧）多圈移动，但极易冲出仅占 `2` 帧（`π/3 rad ≈ 230 px`）的 `parry` / `attack` 单区。
+     - 手机触屏（`390×844` 下 `R ≈ 162.84 px`）走 `computeHybridDeltaTheta`（`src/input/turntable-input.ts:20-36`），读取 `src/config.ts` 的 `HYBRID_X_SCALE = 0.45`、`HYBRID_Y_SCALE = 0.90`、`HYBRID_EDGE_START = 0.35`、`HYBRID_EDGE_SPAN = 0.45`；`0.45 * R ≈ 73.28 px/rad`，转满 `1` 圈需 `460.4 px`（超出 `390 px` 整屏宽度），导致拇指移动局促，而 `±30–50 px` 小幅摆动正好落在 `±0.4–0.7 rad`（`±0.8–1.3` 帧），很容易在蓝/红/紫三区反复搓。此外 `src/debug/autoscratch.ts`、`src/input/turntable-input.test.ts` 与 `tests/e2e/actions.py`（硬编码 `0.45`）直接耦合这些口径。
+  3. **难度参数全部在冻结的 `src/combat/combat-config.ts` 与 `src/config.ts`**：敌人 HP/白盾/伤害/蓄力/攻击间隔/回血速度/Boss 圣火与虚弱、`ZOMBIE_MAX_HP`、`PARRY_STUN_MS`、`PARRY_VULN_MULT`、`SPLICE_HEAL_HP` 在 `src/combat/combat-config.ts`；玩家输出伤害与过热/烧断/招架阈值在 `src/config.ts`。改动这两处属于解冻 v1 规则层数值，且触及 `AGENTS.md` 规定的 `npm run verify`（`verify-enemy` / `verify-lockframe`）形式化验证门与相关单测/E2E 断言。
+  4. **G-53 rubric 评分与「内容太少」口径尚未确认**：`ops#53` 验收条件第 1 条要求用户按 G-53 rubric（剪影可读性 / 扇区可区分度 / 角色与背景对比 / 三敌一僵尸风格一致，1～5 分）打分；目前评论仅给定性评价，缺四项具体分数，也需确认「内容确实太少」是否仍遵守 G-50（不新增敌人/波次/贴片/模式），仅通过难度调优提升每波博弈强度。
+- 我卡住的原因：按 `AGENTS.md`、`m5-plan.md` G-50/G-64、`ops#53` 与 `skills/implement` 规矩，不能擅自修改冻结的 `src/config.ts` / `src/combat/combat-config.ts` 或越界修改 `src/input/turntable-input.ts`，也不能在未获授权与口径选择前自行调参。
+- 可选方案（不要自己选，待用户裁定）：
+  - **维度 1（搓盘灵敏度口径统一与“兼顾移动与单区反复搓”）**：
+    - **1A（只改线性标定常量）**：保留现有线性映射公式，将灵敏度参数迁入 `src/tuning.ts`（或直接解冻修改 `src/config.ts`），提高触屏水平增益（减小 `HYBRID_X_SCALE`）并大幅降低 Mac `wheel` 灵敏度（增大 `WHEEL_SENSITIVITY_PX`、视需要调整 `WHEEL_RELEASE_MS`），同步更新 `turntable-input.test.ts` 与 `tests/e2e/actions.py`。改动小，但同一线性倍率下“移动轻松”与“单区微搓稳”仍有取舍。
+    - **1B（非线性能量响应曲线 + Mac 惯性阻尼，推荐）**：允许同步修改 `src/input/turntable-input.ts`（并将可调曲线参数放进 `src/tuning.ts`），对小幅/慢速微搓保持低增益稳态（易于蓝/红/紫单区精准反复搓与急刹招架），对大幅/连续快速滑动提高增益（让手机拇指也能顺畅移动），同时对 Mac `wheel` 单次/惯性长尾做限幅/衰减并统一两端“一划 ≈ 几帧”的手感口径，同步更新 `turntable-input.test.ts` 与 `tests/e2e/actions.py`。
+  - **维度 2（难度提升解冻范围）**：
+    - **2A（严格保持 G-50 冻结不改战斗/输入数值）**：不改 `config.ts` 与 `combat-config.ts`，T8 仅微调 `src/tuning.ts` 现有表现参数（无法回应“统一灵敏度”与“提升难度”）。
+    - **2B（仅解冻 `src/combat/combat-config.ts` 战斗数值）**：保持状态机结构不变，适度提高敌人血量/伤害、缩短蓄力与攻击间隔、微调 `SPLICE_HEAL_HP` 等；改动后按规矩跑 `npm run verify -- --only enemy` 并同步 `enemy.test.ts` 与 E2E。
+    - **2C（解冻 `src/combat/combat-config.ts` + `src/config.ts` 热量/招架/输出数值，推荐）**：在 2B 基础上微调红区积热 `HEAT_GAIN_PER_RAD`、电锯/紫电伤害或 `PARRY_GRACE_MS`，限制只靠蓝/红/紫三区站撸过关；改动后按规矩跑完整 `npm run verify`（`lockframe` + `enemy`）并同步相关单测与 E2E。
+  - **维度 3（G-53 rubric 与内容范围）**：请补充 G-53 rubric 四项打分（1–5 分）；并确认对“内容太少”维持 G-50 边界（不加新敌人/波次/贴片，靠提升难度强化博弈深度）或另行指派需求。
+- 状态：待用户裁定（2026-12-02，`ops#53`）。
