@@ -1,6 +1,6 @@
 # 锁帧规则形式化验证报告（Day 3：`applyDemoRotation` / `stepDemoRotation`）
 
-[LockFrame.tla](./LockFrame.tla) 对 Necro-Jockey 运行时实际调用的搓盘判定主路径（`src/core/game-state.ts` 中的 `applyDemoRotation` / `stepDemoRotation` / `beginGrab` / `endGrab` / `setBounds` 与 `src/core/timeline.ts`）进行了状态空间穷举检验，并通过 [conformance.test.ts](./conformance.test.ts) 与真实 TypeScript 浮点代码对齐；原有仅在旧测试中残留的 `applyRotation` 与 `src/slice/` 已按 M5-T2 删除。
+[LockFrame.tla](./LockFrame.tla) 对 Necro-Jockey 运行时实际调用的搓盘判定主路径（`src/core/game-state.ts` 中的 `applyDemoRotation` / `stepDemoRotation` / `beginGrab` / `endGrab` / `setBounds` 与 `src/core/timeline.ts`）进行了状态空间穷举检验，并通过 [conformance.test.ts](./conformance.test.ts) 与真实 TypeScript 浮点代码对齐；仅在旧测试中残留的旧版旋转切片入口与 `src/slice/` 已按 M5-T2 删除。
 
 ## 覆盖范围
 

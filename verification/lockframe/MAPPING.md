@@ -1,6 +1,6 @@
 # 模型与代码对照（LockFrame）
 
-[LockFrame.tla](./LockFrame.tla) 形式化模型与线上运行时代码一一对应；Day 1 / Day 2 遗留的 `applyRotation` 与 `src/slice/` 已于 M5-T2 移除。
+[LockFrame.tla](./LockFrame.tla) 形式化模型与线上运行时代码一一对应；Day 1 / Day 2 遗留的旧版搓盘切片实现与 `src/slice/` 已于 M5-T2 移除。
 
 ## 状态变量映射
 
