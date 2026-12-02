@@ -201,6 +201,7 @@ class TestSession:
     use_clock: bool
     base_url: str
     base: str = "/"
+    has_touch: bool = False
     console_errors: list[str] = field(default_factory=list)
     page_errors: list[str] = field(default_factory=list)
     external_requests: list[str] = field(default_factory=list)
@@ -280,6 +281,26 @@ class TestSession:
         if not ok:
             raise AssertionError(f"scratch-processor.js bad responses: {self.worklet_responses}")
 
+    def dismiss_title(self, x: float | None = None, y: float | None = None) -> dict[str, Any]:
+        snap = self.snapshot()
+        if snap.get("runPhase") != "title":
+            return snap
+        if x is None or y is None:
+            title_rect = (snap.get("uiRects") or {}).get("title")
+            if title_rect:
+                x = float(title_rect["x"]) + float(title_rect["w"]) / 2.0
+                y = float(title_rect["y"]) + float(title_rect["h"]) * 0.75
+            else:
+                vp = snap["viewport"]
+                x = float(vp["w"]) / 2.0
+                y = float(vp["h"]) * 0.75
+        if self.has_touch:
+            self.page.touchscreen.tap(float(x), float(y))
+        else:
+            self.page.mouse.click(float(x), float(y))
+        self.step(32)
+        return self.snapshot()
+
     def close(self) -> None:
         if self._closed:
             return
@@ -332,6 +353,7 @@ class BrowserHarness:
         seed: int | None = None,
         url_query: str = "?debug=1",
         base: str | None = None,
+        skip_title: bool = True,
     ) -> TestSession:
         if base is not None and self.server is not None:
             norm = normalize_base(base)
@@ -377,6 +399,7 @@ class BrowserHarness:
             use_clock=use_clock,
             base_url=base_url,
             base=self.base,
+            has_touch=bool(spec["has_touch"]),
             _fetch_cdp=fetch_cdp,
         )
 
@@ -478,6 +501,15 @@ class BrowserHarness:
         else:
             page.wait_for_function("() => Boolean(window.__nj && typeof window.__nj.snapshot === 'function')", timeout=15000)
             page.wait_for_timeout(32)
+
+        if skip_title:
+            snap = session.snapshot()
+            if snap.get("runPhase") == "title":
+                after = session.dismiss_title()
+                if after.get("runPhase") != "playing":
+                    raise AssertionError(
+                        f"Expected runPhase='playing' after dismissing title, got {after.get('runPhase')}"
+                    )
 
         return session
 

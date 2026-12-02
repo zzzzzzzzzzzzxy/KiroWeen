@@ -1,0 +1,436 @@
+{
+  "viewports": {
+    "desktop": {
+      "viewport": "desktop",
+      "shots": {
+        "title": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-1a384d9c-06eb4f551a0d436c/acceptance/m5-t6/title-desktop.png",
+        "tutorial_step1": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-1a384d9c-06eb4f551a0d436c/acceptance/m5-t6/tutorial-step1-scratch-desktop.png",
+        "tutorial_step2": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-1a384d9c-06eb4f551a0d436c/acceptance/m5-t6/tutorial-step2-parry-desktop.png",
+        "penitent_windup": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-1a384d9c-06eb4f551a0d436c/acceptance/m5-t6/pose-penitent-windup-desktop.png",
+        "penitent_stunned": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-1a384d9c-06eb4f551a0d436c/acceptance/m5-t6/pose-penitent-stunned-desktop.png",
+        "tutorial_step3": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-1a384d9c-06eb4f551a0d436c/acceptance/m5-t6/tutorial-step3-rip-desktop.png",
+        "tutorial_skipped": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-1a384d9c-06eb4f551a0d436c/acceptance/m5-t6/tutorial-skipped-desktop.png",
+        "shield_knight_windup": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-1a384d9c-06eb4f551a0d436c/acceptance/m5-t6/pose-shield_knight-windup-desktop.png",
+        "shield_knight_stunned": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-1a384d9c-06eb4f551a0d436c/acceptance/m5-t6/pose-shield_knight-stunned-desktop.png",
+        "executioner_windup": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-1a384d9c-06eb4f551a0d436c/acceptance/m5-t6/pose-executioner-windup-desktop.png",
+        "executioner_stunned": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-1a384d9c-06eb4f551a0d436c/acceptance/m5-t6/pose-executioner-stunned-desktop.png",
+        "zombie_victory": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-1a384d9c-06eb4f551a0d436c/acceptance/m5-t6/zombie-victory-desktop.png",
+        "zombie_defeat": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-1a384d9c-06eb4f551a0d436c/acceptance/m5-t6/zombie-defeat-desktop.png"
+      },
+      "titleSequence": [
+        {
+          "runPhase": "title",
+          "motorActive": false,
+          "theta": 0,
+          "T": 0,
+          "elapsedActiveMs": 0,
+          "zombieHp": 100,
+          "zombieX": 725.9350000000001,
+          "enemyHp": 200,
+          "enemyX": 998.4000000000001,
+          "enemyPhase": "approaching",
+          "enemyPose": {
+            "id": "idle",
+            "progress": 0
+          },
+          "zombiePose": {
+            "id": "walk",
+            "progress": 0
+          },
+          "titleRect": {
+            "x": 380,
+            "y": 112,
+            "w": 520,
+            "h": 256
+          },
+          "tutorialVisible": false
+        },
+        {
+          "runPhase": "title",
+          "motorActive": false,
+          "theta": 0,
+          "T": 0,
+          "elapsedActiveMs": 0,
+          "zombieHp": 100,
+          "zombieX": 725.9350000000001,
+          "enemyHp": 200,
+          "enemyX": 998.4000000000001,
+          "enemyPhase": "approaching",
+          "enemyPose": {
+            "id": "idle",
+            "progress": 0
+          },
+          "zombiePose": {
+            "id": "walk",
+            "progress": 0
+          },
+          "titleRect": {
+            "x": 380,
+            "y": 112,
+            "w": 520,
+            "h": 256
+          },
+          "tutorialVisible": false
+        },
+        {
+          "runPhase": "title",
+          "motorActive": false,
+          "theta": 0,
+          "T": 0,
+          "elapsedActiveMs": 0,
+          "zombieHp": 100,
+          "zombieX": 725.9350000000001,
+          "enemyHp": 200,
+          "enemyX": 998.4000000000001,
+          "enemyPhase": "approaching",
+          "enemyPose": {
+            "id": "idle",
+            "progress": 0
+          },
+          "zombiePose": {
+            "id": "walk",
+            "progress": 0
+          },
+          "titleRect": {
+            "x": 380,
+            "y": 112,
+            "w": 520,
+            "h": 256
+          },
+          "tutorialVisible": false
+        },
+        {
+          "runPhase": "title",
+          "motorActive": false,
+          "theta": 0,
+          "T": 0,
+          "elapsedActiveMs": 0,
+          "zombieHp": 100,
+          "zombieX": 725.9350000000001,
+          "enemyHp": 200,
+          "enemyX": 998.4000000000001,
+          "enemyPhase": "approaching",
+          "enemyPose": {
+            "id": "idle",
+            "progress": 0
+          },
+          "zombiePose": {
+            "id": "walk",
+            "progress": 0
+          },
+          "titleRect": {
+            "x": 380,
+            "y": 112,
+            "w": 520,
+            "h": 256
+          },
+          "tutorialVisible": false
+        }
+      ],
+      "restartSequence": [
+        {
+          "runPhase": "playing",
+          "wave": 1,
+          "titleRect": null,
+          "tutorialVisible": false,
+          "motorActive": true,
+          "theta": 0.12252211349000192,
+          "elapsedActiveMs": 36
+        },
+        {
+          "runPhase": "playing",
+          "wave": 1,
+          "titleRect": null,
+          "tutorialVisible": false,
+          "motorActive": true,
+          "theta": 0.9427395954647371,
+          "elapsedActiveMs": 277
+        },
+        {
+          "runPhase": "playing",
+          "wave": 1,
+          "titleRect": null,
+          "tutorialVisible": false,
+          "motorActive": true,
+          "theta": 1.8037977819361397,
+          "elapsedActiveMs": 530
+        }
+      ],
+      "poses": {
+        "penitent": {
+          "windup": {
+            "enemyPhase": "windup_melee",
+            "enemyPose": {
+              "id": "windup",
+              "progress": 0.54375
+            }
+          },
+          "stunned": {
+            "enemyPhase": "stunned",
+            "enemyPose": {
+              "id": "stunned",
+              "progress": 0.22333333333333333
+            }
+          }
+        },
+        "shield_knight": {
+          "windup": {
+            "enemyPhase": "windup_melee",
+            "enemyPose": {
+              "id": "windup",
+              "progress": 0.49425833333333286
+            }
+          },
+          "stunned": {
+            "enemyPhase": "stunned",
+            "enemyPose": {
+              "id": "stunned",
+              "progress": 0.19827111111111087
+            }
+          }
+        },
+        "executioner": {
+          "windup": {
+            "enemyPhase": "windup_melee",
+            "enemyPose": {
+              "id": "windup",
+              "progress": 0.550580952380953
+            }
+          },
+          "stunned": {
+            "enemyPhase": "stunned",
+            "enemyPose": {
+              "id": "stunned",
+              "progress": 0.20160444444444472
+            }
+          }
+        },
+        "zombieVictory": {
+          "id": "victory",
+          "progress": 0.9125
+        },
+        "zombieDefeat": {
+          "id": "defeat",
+          "progress": 1
+        }
+      },
+      "realtimeAudioState": "running"
+    },
+    "mobile": {
+      "viewport": "mobile",
+      "shots": {
+        "title": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-1a384d9c-06eb4f551a0d436c/acceptance/m5-t6/title-mobile.png",
+        "tutorial_step1": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-1a384d9c-06eb4f551a0d436c/acceptance/m5-t6/tutorial-step1-scratch-mobile.png",
+        "tutorial_step2": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-1a384d9c-06eb4f551a0d436c/acceptance/m5-t6/tutorial-step2-parry-mobile.png",
+        "penitent_windup": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-1a384d9c-06eb4f551a0d436c/acceptance/m5-t6/pose-penitent-windup-mobile.png",
+        "penitent_stunned": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-1a384d9c-06eb4f551a0d436c/acceptance/m5-t6/pose-penitent-stunned-mobile.png",
+        "tutorial_step3": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-1a384d9c-06eb4f551a0d436c/acceptance/m5-t6/tutorial-step3-rip-mobile.png",
+        "tutorial_skipped": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-1a384d9c-06eb4f551a0d436c/acceptance/m5-t6/tutorial-skipped-mobile.png",
+        "shield_knight_windup": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-1a384d9c-06eb4f551a0d436c/acceptance/m5-t6/pose-shield_knight-windup-mobile.png",
+        "shield_knight_stunned": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-1a384d9c-06eb4f551a0d436c/acceptance/m5-t6/pose-shield_knight-stunned-mobile.png",
+        "executioner_windup": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-1a384d9c-06eb4f551a0d436c/acceptance/m5-t6/pose-executioner-windup-mobile.png",
+        "executioner_stunned": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-1a384d9c-06eb4f551a0d436c/acceptance/m5-t6/pose-executioner-stunned-mobile.png",
+        "zombie_victory": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-1a384d9c-06eb4f551a0d436c/acceptance/m5-t6/zombie-victory-mobile.png",
+        "zombie_defeat": "/Users/zhouzuxuan/.t3/worktrees/KiroWeen/t3-1a384d9c-06eb4f551a0d436c/acceptance/m5-t6/zombie-defeat-mobile.png"
+      },
+      "titleSequence": [
+        {
+          "runPhase": "title",
+          "motorActive": false,
+          "theta": 0,
+          "T": 0,
+          "elapsedActiveMs": 0,
+          "zombieHp": 100,
+          "zombieX": 151.375,
+          "enemyHp": 200,
+          "enemyX": 304.2,
+          "enemyPhase": "approaching",
+          "enemyPose": {
+            "id": "idle",
+            "progress": 0
+          },
+          "zombiePose": {
+            "id": "walk",
+            "progress": 0
+          },
+          "titleRect": {
+            "x": 16,
+            "y": 148,
+            "w": 358,
+            "h": 256
+          },
+          "tutorialVisible": false
+        },
+        {
+          "runPhase": "title",
+          "motorActive": false,
+          "theta": 0,
+          "T": 0,
+          "elapsedActiveMs": 0,
+          "zombieHp": 100,
+          "zombieX": 151.375,
+          "enemyHp": 200,
+          "enemyX": 304.2,
+          "enemyPhase": "approaching",
+          "enemyPose": {
+            "id": "idle",
+            "progress": 0
+          },
+          "zombiePose": {
+            "id": "walk",
+            "progress": 0
+          },
+          "titleRect": {
+            "x": 16,
+            "y": 148,
+            "w": 358,
+            "h": 256
+          },
+          "tutorialVisible": false
+        },
+        {
+          "runPhase": "title",
+          "motorActive": false,
+          "theta": 0,
+          "T": 0,
+          "elapsedActiveMs": 0,
+          "zombieHp": 100,
+          "zombieX": 151.375,
+          "enemyHp": 200,
+          "enemyX": 304.2,
+          "enemyPhase": "approaching",
+          "enemyPose": {
+            "id": "idle",
+            "progress": 0
+          },
+          "zombiePose": {
+            "id": "walk",
+            "progress": 0
+          },
+          "titleRect": {
+            "x": 16,
+            "y": 148,
+            "w": 358,
+            "h": 256
+          },
+          "tutorialVisible": false
+        },
+        {
+          "runPhase": "title",
+          "motorActive": false,
+          "theta": 0,
+          "T": 0,
+          "elapsedActiveMs": 0,
+          "zombieHp": 100,
+          "zombieX": 151.375,
+          "enemyHp": 200,
+          "enemyX": 304.2,
+          "enemyPhase": "approaching",
+          "enemyPose": {
+            "id": "idle",
+            "progress": 0
+          },
+          "zombiePose": {
+            "id": "walk",
+            "progress": 0
+          },
+          "titleRect": {
+            "x": 16,
+            "y": 148,
+            "w": 358,
+            "h": 256
+          },
+          "tutorialVisible": false
+        }
+      ],
+      "restartSequence": [
+        {
+          "runPhase": "playing",
+          "wave": 1,
+          "titleRect": null,
+          "tutorialVisible": false,
+          "motorActive": true,
+          "theta": 0.1123119373658351,
+          "elapsedActiveMs": 33
+        },
+        {
+          "runPhase": "playing",
+          "wave": 1,
+          "titleRect": null,
+          "tutorialVisible": false,
+          "motorActive": true,
+          "theta": 0.9325294193405702,
+          "elapsedActiveMs": 274
+        },
+        {
+          "runPhase": "playing",
+          "wave": 1,
+          "titleRect": null,
+          "tutorialVisible": false,
+          "motorActive": true,
+          "theta": 1.793587605811973,
+          "elapsedActiveMs": 527
+        }
+      ],
+      "poses": {
+        "penitent": {
+          "windup": {
+            "enemyPhase": "windup_melee",
+            "enemyPose": {
+              "id": "windup",
+              "progress": 0.525
+            }
+          },
+          "stunned": {
+            "enemyPhase": "stunned",
+            "enemyPose": {
+              "id": "stunned",
+              "progress": 0.322
+            }
+          }
+        },
+        "shield_knight": {
+          "windup": {
+            "enemyPhase": "windup_melee",
+            "enemyPose": {
+              "id": "windup",
+              "progress": 0.4842083333333318
+            }
+          },
+          "stunned": {
+            "enemyPhase": "stunned",
+            "enemyPose": {
+              "id": "stunned",
+              "progress": 0.1982444444444436
+            }
+          }
+        },
+        "executioner": {
+          "windup": {
+            "enemyPhase": "windup_melee",
+            "enemyPose": {
+              "id": "windup",
+              "progress": 0.4662380952380942
+            }
+          },
+          "stunned": {
+            "enemyPhase": "stunned",
+            "enemyPose": {
+              "id": "stunned",
+              "progress": 0.22157777777777726
+            }
+          }
+        },
+        "zombieVictory": {
+          "id": "victory",
+          "progress": 0.50625
+        },
+        "zombieDefeat": {
+          "id": "defeat",
+          "progress": 1
+        }
+      },
+      "realtimeAudioState": "running"
+    }
+  }
+}

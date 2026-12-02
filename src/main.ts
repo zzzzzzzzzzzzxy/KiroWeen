@@ -65,6 +65,16 @@ import {
 import { DamageNumbers } from './render/damage-numbers';
 import { computeLayout, type Layout } from './render/layout';
 import {
+  computeEnemyPose,
+  computeZombiePose,
+  createPoseMemory,
+  recordPoseActions,
+  recordPoseFeedbacks,
+  resetPoseMemoryForWave,
+  type EnemyPose,
+  type ZombiePose,
+} from './render/poses';
+import {
   draw,
   getMuteButtonRect,
   getTopHudRects,
@@ -74,6 +84,7 @@ import {
   type Rect,
 } from './render/renderer';
 import { computeDraftCardRects, hitTestDraftCard } from './render/splice-picker';
+import { computeTitleLayout } from './render/title-view';
 import {
   Vfx,
   type VfxCounts,
@@ -86,9 +97,18 @@ import {
   createRunStats,
   recordFeedback,
 } from './run-stats';
+import {
+  advanceTutorial,
+  createTutorialState,
+  endFirstRun,
+  skipTutorial,
+  tutorialSnapshot,
+  type TutorialHintSnapshot,
+  type TutorialState,
+} from './tutorial';
 import { SHAKE_MS, STUMP_FLASH_MS, VFX_SEED, WAVE_BANNER } from './tuning';
 
-type RunPhase = 'playing' | 'drafting' | 'victory' | 'defeat';
+type RunPhase = 'title' | 'playing' | 'drafting' | 'victory' | 'defeat';
 type GrabSource = 'none' | 'pointer' | 'wheel';
 
 interface ActionCounts {
@@ -175,12 +195,16 @@ interface NjDebugSnapshot {
   };
   backdrop: BackdropSnapshot;
   waveBanner: WaveBannerSnapshot;
+  enemyPose: EnemyPose;
+  zombiePose: ZombiePose;
+  tutorialHint: TutorialHintSnapshot;
   uiRects: {
     muteBtn: Rect;
     hudWave: Rect;
     hudHp: Rect;
     hudSplices: Rect[];
     nameplate: Rect | null;
+    title: Rect | null;
     draftCards: Rect[];
     endModal: Rect | null;
     restartBtn: Rect | null;
@@ -239,15 +263,17 @@ const autoParam = isDebug ? params.get('auto') : null;
 
 let songLoading = true;
 let measuredDownbeatS: number | null = null;
-let runPhase: RunPhase = 'playing';
+let runPhase: RunPhase = 'title';
 let grabSource: GrabSource = 'none';
 let lastFrameMs = 0;
 let resultSinceMs: number | null = null;
 let stumpFlashUntilMs = 0;
 let shakeUntilMs = 0;
-let waveBannerStartMs = performance.now();
+let waveBannerStartMs: number | null = null;
 let modifiers = computeModifiers(battle.equipped);
 let lastDodgeCritReady = false;
+let poseMemory = createPoseMemory(battle.wave);
+let tutorial: TutorialState = createTutorialState();
 
 const sfxCounts = createSfxCounts();
 
@@ -258,8 +284,34 @@ function fireSfx(cues: readonly SfxCue[]): void {
   }
 }
 
-function currentVfxAnchors() {
-  return vfxAnchors(layout, state.frameIndex, state.x, battle.enemy.x);
+function currentEnemyPose(nowMs: number): EnemyPose {
+  return computeEnemyPose(
+    battle.enemy,
+    nowMs,
+    poseMemory,
+    null,
+    runStats.elapsedActiveMs,
+  );
+}
+
+function currentZombiePose(nowMs: number): ZombiePose {
+  return computeZombiePose(
+    state,
+    runPhase,
+    battle.outcome,
+    nowMs,
+    poseMemory,
+  );
+}
+
+function currentVfxAnchors(nowMs: number = performance.now()) {
+  return vfxAnchors(
+    layout,
+    state.frameIndex,
+    state.x,
+    battle.enemy.x,
+    currentZombiePose(nowMs),
+  );
 }
 
 function fireVfx(cues: readonly VfxCue[]): void {
@@ -294,6 +346,7 @@ function pushRecentText(text: string): void {
 
 function ensureMusicPlaying(): void {
   if (
+    runPhase !== 'title' &&
     !autoParam &&
     audio.hasSong &&
     audio.ctx &&
@@ -302,6 +355,14 @@ function ensureMusicPlaying(): void {
   ) {
     audio.playMusic(audio.ctx.currentTime + START_LEAD_MS / 1000);
   }
+}
+
+function startFromTitle(nowMs: number): void {
+  if (runPhase !== 'title') return;
+  runPhase = 'playing';
+  waveBannerStartMs = nowMs;
+  audio.start();
+  ensureMusicPlaying();
 }
 
 void loadSong(isDebug).then((loaded) => {
@@ -342,7 +403,7 @@ function endModalView(nowMs: number): EndModalView | undefined {
 }
 
 function currentWaveBannerView(nowMs: number): WaveBannerView | undefined {
-  if (runPhase !== 'playing') return undefined;
+  if (runPhase !== 'playing' || waveBannerStartMs === null) return undefined;
   const startedAtMs =
     nowMs < waveBannerStartMs && waveBannerStartMs - nowMs <= 50
       ? nowMs
@@ -363,6 +424,8 @@ function restartRun(): void {
   damageNumbers = new DamageNumbers();
   vfx = new Vfx(mulberry32(VFX_SEED));
   resetBattleVisualPulse();
+  poseMemory = createPoseMemory(battle.wave);
+  tutorial = endFirstRun(tutorial);
   runPhase = 'playing';
   resultSinceMs = null;
   grabSource = 'none';
@@ -401,6 +464,7 @@ function pickDraftCard(x: number, y: number): boolean {
   if (index < 0) return false;
   chooseSplice(battle, battle.draftChoices[index]);
   modifiers = computeModifiers(battle.equipped);
+  poseMemory = resetPoseMemoryForWave(poseMemory, battle.wave);
   runPhase = 'playing';
   waveBannerStartMs = performance.now();
   vfx.setEmitting(true);
@@ -412,6 +476,12 @@ function handleBattleFeedback(
   feedbacks: readonly BattleFeedback[],
   nowMs: number,
 ): void {
+  poseMemory = recordPoseFeedbacks(poseMemory, feedbacks, nowMs, battle.wave);
+  tutorial = advanceTutorial(tutorial, {
+    runPhase,
+    wave: battle.wave,
+    feedbacks,
+  });
   for (let i = 0; i < feedbacks.length; i++) {
     const fb = feedbacks[i];
     recordFeedback(runStats, fb);
@@ -544,7 +614,19 @@ function handleBattleFeedback(
   }
 }
 
-function reactToActions(events: readonly ActionEvent[], nowMs: number): void {
+function reactToActions(
+  events: readonly ActionEvent[],
+  nowMs: number,
+  fromPlayer = false,
+): void {
+  poseMemory = recordPoseActions(poseMemory, events, nowMs);
+  if (fromPlayer) {
+    tutorial = advanceTutorial(tutorial, {
+      runPhase,
+      wave: battle.wave,
+      actions: events,
+    });
+  }
   for (let i = 0; i < events.length; i++) {
     const ev = events[i];
     fireSfx(sfxCuesForAction(ev));
@@ -581,8 +663,12 @@ function reactToActions(events: readonly ActionEvent[], nowMs: number): void {
   }
 }
 
-function handleActions(events: ActionEvent[], nowMs: number): void {
-  reactToActions(events, nowMs);
+function handleActions(
+  events: ActionEvent[],
+  nowMs: number,
+  fromPlayer = false,
+): void {
+  reactToActions(events, nowMs, fromPlayer);
   const feedbacks = applyPlayerActions(
     battle,
     events,
@@ -688,6 +774,9 @@ if (isDebug && latency) {
           battle.wave,
           battle.enemy.name,
         ),
+        enemyPose: currentEnemyPose(nowPerf),
+        zombiePose: currentZombiePose(nowPerf),
+        tutorialHint: tutorialSnapshot(tutorial, layout, runPhase, battle.wave),
         uiRects: {
           muteBtn: topRects.muteBtn,
           hudWave: topRects.hudWave,
@@ -705,6 +794,8 @@ if (isDebug && latency) {
                   computeEnemyTopY(layout, battle.enemy),
                 ).nameplate
               : null,
+          title:
+            runPhase === 'title' ? computeTitleLayout(layout).panel : null,
           draftCards:
             runPhase === 'drafting'
               ? computeDraftCardRects(layout, battle.draftChoices.length)
@@ -721,7 +812,7 @@ if (isDebug && latency) {
     inject(input: NjInjection): void {
       const nowMs = performance.now();
       if (input.actions) {
-        reactToActions(input.actions, nowMs);
+        reactToActions(input.actions, nowMs, true);
       }
       if (input.feedbacks) {
         handleBattleFeedback(input.feedbacks, nowMs);
@@ -778,7 +869,12 @@ attachTurntableInput(canvas, () => layout, {
     if (runPhase !== 'playing' || !state.grabbing) return;
     const sampleTs = time > 0 ? time : performance.now();
     const events = applyDemoRotation(state, dTheta, sampleTs, modifiers);
-    handleActions(events, performance.now());
+    tutorial = advanceTutorial(tutorial, {
+      runPhase,
+      wave: battle.wave,
+      playerScratchDeltaRad: dTheta,
+    });
+    handleActions(events, performance.now(), true);
   },
   onSampleBatchEnd(time: number): void {
     if (runPhase !== 'playing' || !state.grabbing) return;
@@ -792,14 +888,27 @@ attachTurntableInput(canvas, () => layout, {
     audio.duck(false);
   },
   onPointerDownElsewhere(x: number, y: number): void {
-    if (runPhase === 'drafting' && pickDraftCard(x, y)) return;
     const btn = getMuteButtonRect(layout);
     if (inRect(x, y, btn)) {
-      audio.start();
-      ensureMusicPlaying();
+      if (runPhase !== 'title') {
+        audio.start();
+        ensureMusicPlaying();
+      }
       audio.toggleAudioMute();
       return;
     }
+    if (runPhase === 'title') {
+      startFromTitle(performance.now());
+      return;
+    }
+    if (runPhase === 'playing') {
+      const tutHint = tutorialSnapshot(tutorial, layout, runPhase, battle.wave);
+      if (tutHint.visible && tutHint.skipRect && inRect(x, y, tutHint.skipRect)) {
+        tutorial = skipTutorial(tutorial);
+        return;
+      }
+    }
+    if (runPhase === 'drafting' && pickDraftCard(x, y)) return;
     if (
       isRestartUnlocked(performance.now()) &&
       isRestartPress(layout, computeEndModalLayout(layout).restartBtn, x, y)
@@ -811,9 +920,18 @@ attachTurntableInput(canvas, () => layout, {
 
 window.addEventListener('keydown', (e: KeyboardEvent) => {
   if (e.key === 'm' || e.key === 'M') {
-    audio.start();
-    ensureMusicPlaying();
+    if (runPhase !== 'title') {
+      audio.start();
+      ensureMusicPlaying();
+    }
     audio.toggleAudioMute();
+  } else if (
+    runPhase === 'title' &&
+    !e.repeat &&
+    (e.key === 'Enter' || e.key === ' ' || e.code === 'Space')
+  ) {
+    e.preventDefault();
+    startFromTitle(performance.now());
   } else if (isDebug && (e.key === 'p' || e.key === 'P')) {
     audio.start();
     if (audio.ctx) {
@@ -862,7 +980,7 @@ function frame(now: number): void {
   }
 
   if (runPhase === 'playing' && state.burnoutActive) {
-    vfx.emitSmoke(currentVfxAnchors().hand, dt * 1000, layout.Hz);
+    vfx.emitSmoke(currentVfxAnchors(now).hand, dt * 1000, layout.Hz);
   }
   vfx.update(dt * 1000);
 
@@ -903,6 +1021,10 @@ function frame(now: number): void {
     },
     endModal: endModalView(now),
     waveBanner: currentWaveBannerView(now),
+    enemyPose: currentEnemyPose(now),
+    zombiePose: currentZombiePose(now),
+    titleVisible: runPhase === 'title',
+    tutorialHint: tutorialSnapshot(tutorial, layout, runPhase, battle.wave),
   };
 
   if (latency) {

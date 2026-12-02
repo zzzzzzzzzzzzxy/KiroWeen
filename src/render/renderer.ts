@@ -1,6 +1,7 @@
 import type { SpliceId } from '../combat/roguelike';
 import type { GameState } from '../core/game-state';
 import { sectorIdOfFrame, type SectorId } from '../record/sector';
+import type { TutorialHintSnapshot } from '../tutorial';
 import { MODEL_STYLE } from '../tuning';
 import {
   drawBackdrop,
@@ -28,7 +29,9 @@ import {
 import type { DamageNumbers } from './damage-numbers';
 import type { Layout } from './layout';
 import { LINE_WIDTHS, PALETTE } from './palette';
+import type { EnemyPose, ZombiePose } from './poses';
 import { drawSplicePicker } from './splice-picker';
+import { drawTitleScreen, drawTutorialHint } from './title-view';
 import {
   drawTurntable,
   needleTipPoint,
@@ -50,6 +53,10 @@ export interface Stage1RenderState {
   vfx?: Vfx;
   endModal?: EndModalView;
   waveBanner?: WaveBannerView;
+  enemyPose?: EnemyPose;
+  zombiePose?: ZombiePose;
+  titleVisible?: boolean;
+  tutorialHint?: TutorialHintSnapshot;
 }
 
 export function vfxAnchors(
@@ -57,10 +64,11 @@ export function vfxAnchors(
   frameIndex: number,
   zombieX: number,
   enemyX: number,
+  zombiePose?: ZombiePose,
 ): VfxAnchors {
   const { W, groundY, Hz, disc } = layout;
   const u = Math.min(Hz, 0.55 * W);
-  const arm = zombieArmPoints(frameIndex, zombieX, groundY, Hz);
+  const arm = zombieArmPoints(frameIndex, zombieX, groundY, Hz, zombiePose);
   return {
     needle: needleTipPoint(layout),
     shield: { x: enemyX - 0.16 * u, y: groundY - 0.34 * u },
@@ -123,8 +131,15 @@ export function drawBattlefield(
   layout: Layout,
   state: { frameIndex: number; x: number },
   stumpFlashing = false,
-  zombieFlags?: { isParrying: boolean; burnoutActive: boolean; nowMs: number },
+  zombieFlags?: {
+    isParrying: boolean;
+    burnoutActive: boolean;
+    nowMs: number;
+    zombiePose?: ZombiePose;
+  },
   battle?: BattleRenderView,
+  enemyPose?: EnemyPose,
+  showOverheadHud = true,
 ): VfxPoint {
   const { groundY, Hz, stump } = layout;
 
@@ -148,6 +163,7 @@ export function drawBattlefield(
     flashing,
     enemy,
     pulse,
+    enemyPose,
   );
 
   drawZombie(ctx, state.frameIndex, state.x, groundY, Hz, {
@@ -157,7 +173,9 @@ export function drawBattlefield(
 
   if (enemy) {
     drawGroundAoeCountdown(ctx, layout, enemy);
-    drawEnemyOverheadHud(ctx, layout, enemy, enemyCenterX, topY);
+    if (showOverheadHud) {
+      drawEnemyOverheadHud(ctx, layout, enemy, enemyCenterX, topY);
+    }
   }
 
   return { x: enemyCenterX, y: topY };
@@ -199,8 +217,11 @@ export function draw(
       isParrying: turntableView.isParrying,
       burnoutActive: turntableView.burnoutActive,
       nowMs: now,
+      zombiePose: renderState.zombiePose,
     },
     battle,
+    renderState.enemyPose,
+    !renderState.titleVisible,
   );
   damageNumbers.draw(ctx, layout, now, battle?.enemy.x);
   ctx.restore();
@@ -209,8 +230,17 @@ export function draw(
 
   renderState.vfx?.draw(ctx, enemyTop);
 
-  if (renderState.waveBanner && !pickerChoices && !renderState.endModal) {
+  if (
+    renderState.waveBanner &&
+    !renderState.titleVisible &&
+    !pickerChoices &&
+    !renderState.endModal
+  ) {
     drawWaveBanner(ctx, layout, renderState.waveBanner, now);
+  }
+
+  if (renderState.titleVisible) {
+    drawTitleScreen(ctx, layout, songLoading);
   }
 
   if (pickerChoices) {
@@ -301,7 +331,14 @@ export function draw(
     : layout.W < 520
       ? '搓盘：绿(0-4)行进·蓝(5-6)招架·红(7-8)斩/7.8→6.2拔刀·75%+紫放紫电'
       : '按住下半屏左右搓盘：绿(0-4)行进 · 蓝(5-6)停稳招架 · 红(7-8)连斩/7.8→6.2拔刀 · 75%+滑入紫(9-11)放紫电';
-  if (!pickerChoices) {
+  if (
+    renderState.tutorialHint?.visible &&
+    !renderState.titleVisible &&
+    !pickerChoices &&
+    !renderState.endModal
+  ) {
+    drawTutorialHint(ctx, layout, renderState.tutorialHint);
+  } else if (!pickerChoices && !renderState.titleVisible) {
     ctx.fillStyle = PALETTE.battlefield.hintText;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'bottom';

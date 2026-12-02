@@ -5,9 +5,10 @@ import type {
   EnemyState,
 } from '../combat/enemy';
 import type { SpliceId } from '../combat/roguelike';
-import { MODEL_STYLE } from '../tuning';
+import { MODEL_STYLE, POSE_STYLE } from '../tuning';
 import type { Layout } from './layout';
 import { LINE_WIDTHS, PALETTE, rgbaWithAlpha } from './palette';
+import type { EnemyPose } from './poses';
 
 export interface Rect {
   x: number;
@@ -595,6 +596,175 @@ function drawStunnedStarRing(
   return orbitY - ry - starR;
 }
 
+interface EnemyArticulation {
+  dx: number;
+  dy: number;
+  bodyLean: number;
+  weaponAngle: number;
+  knightWeaponAngle: number;
+  execWeaponAngle: number;
+  execWeaponDropY: number;
+  shieldShiftX: number;
+  shieldShiftY: number;
+  shieldTilt: number;
+  fallAngle: number;
+  alpha: number;
+  slashArc: number;
+}
+
+function resolveEnemyArticulation(
+  pose: EnemyPose,
+  phase: EnemyPhase | undefined,
+): EnemyArticulation {
+  const p = Math.max(0, Math.min(1, pose.progress));
+  const base: EnemyArticulation = {
+    dx: 0,
+    dy: 0,
+    bodyLean: 0,
+    weaponAngle: 0,
+    knightWeaponAngle: 0,
+    execWeaponAngle: 0,
+    execWeaponDropY: 0,
+    shieldShiftX: 0,
+    shieldShiftY: 0,
+    shieldTilt: 0,
+    fallAngle: 0,
+    alpha: 1,
+    slashArc: 0,
+  };
+
+  switch (pose.id) {
+    case 'idle': {
+      const wave = Math.sin(p * Math.PI * 2);
+      return {
+        ...base,
+        dy: -Math.abs(wave) * 0.012,
+        bodyLean: wave * 0.018,
+        weaponAngle: wave * 0.05,
+        knightWeaponAngle: wave * 0.05,
+        execWeaponAngle: wave * 0.04,
+      };
+    }
+    case 'windup': {
+      if (phase === 'channel_heal') {
+        const chant = Math.sin(p * Math.PI * 4);
+        return {
+          ...base,
+          dy: 0.018,
+          bodyLean: -0.07,
+          weaponAngle: -0.35 + chant * 0.08,
+          knightWeaponAngle: -0.45 + chant * 0.08,
+          execWeaponAngle: 0.15,
+          shieldShiftX: -0.02,
+          shieldShiftY: -0.025,
+          shieldTilt: -0.08,
+        };
+      }
+      const coil = 1 - (1 - p) * (1 - p);
+      return {
+        ...base,
+        dx: 0.028 * coil,
+        dy: -0.014 * coil,
+        bodyLean: 0.12 * coil,
+        weaponAngle: 0.85 * coil,
+        knightWeaponAngle: -0.42 * coil,
+        execWeaponAngle: 0.36 * coil,
+        shieldShiftX: 0.03 * coil,
+        shieldShiftY: 0.018 * coil,
+        shieldTilt: 0.14 * coil,
+      };
+    }
+    case 'strike': {
+      const snap = 1 - p;
+      return {
+        ...base,
+        dx: -0.055 * snap,
+        dy: 0.012 * snap,
+        bodyLean: -0.19 * snap,
+        weaponAngle: -0.92 * snap,
+        knightWeaponAngle: -1.35 * snap,
+        execWeaponAngle: -1.15 * snap,
+        shieldShiftX: -0.025 * snap,
+        slashArc: snap > 0.18 ? snap : 0,
+      };
+    }
+    case 'hit': {
+      const recoil = 1 - p;
+      return {
+        ...base,
+        dx: 0.042 * recoil,
+        bodyLean: 0.17 * recoil,
+        weaponAngle: 0.24 * recoil,
+        knightWeaponAngle: 0.28 * recoil,
+        execWeaponAngle: 0.22 * recoil,
+        shieldShiftX: 0.02 * recoil,
+        shieldTilt: 0.12 * recoil,
+      };
+    }
+    case 'stunned': {
+      if (phase === 'vulnerable') {
+        return {
+          ...base,
+          dx: -0.025,
+          dy: 0.072,
+          bodyLean: -0.17,
+          weaponAngle: -0.68,
+          knightWeaponAngle: 1.05,
+          execWeaponAngle: 1.18,
+          execWeaponDropY: 0.18,
+        };
+      }
+      const wobble = Math.sin(p * Math.PI * 2 * POSE_STYLE.enemyStunWobbleCycles);
+      return {
+        ...base,
+        dy: 0.048,
+        bodyLean: wobble * 0.095,
+        weaponAngle: -0.58 + wobble * 0.12,
+        knightWeaponAngle: 1.15 + wobble * 0.12,
+        execWeaponAngle: 1.02 + wobble * 0.08,
+        execWeaponDropY: 0.14,
+        shieldShiftX: -0.022,
+        shieldShiftY: 0.082,
+        shieldTilt: -0.25 + wobble * 0.06,
+      };
+    }
+    case 'dead': {
+      const ease = 1 - (1 - p) * (1 - p);
+      return {
+        ...base,
+        dy: 0.055 * ease,
+        fallAngle: 1.32 * ease,
+        alpha: 1 - 0.35 * ease,
+      };
+    }
+  }
+}
+
+function drawStrikeSlashArc(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  groundY: number,
+  u: number,
+  strength: number,
+): void {
+  if (strength <= 0) return;
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, strength * 0.9);
+  ctx.strokeStyle = PALETTE.boneBright;
+  ctx.lineWidth = LINE_WIDTHS.outline + 1.5;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(cx - 0.08 * u, groundY - 0.44 * u, 0.34 * u, Math.PI * 0.86, Math.PI * 1.44);
+  ctx.stroke();
+
+  ctx.strokeStyle = PALETTE.bloodBright;
+  ctx.lineWidth = LINE_WIDTHS.bladeHighlight;
+  ctx.beginPath();
+  ctx.arc(cx - 0.11 * u, groundY - 0.44 * u, 0.37 * u, Math.PI * 0.9, Math.PI * 1.4);
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawPenitentSilhouette(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -602,10 +772,18 @@ function drawPenitentSilhouette(
   u: number,
   flashing: boolean,
   vulnerable: boolean,
+  art: EnemyArticulation,
 ): number {
   const c = PALETTE.enemies.penitent;
 
-  drawGroundShadow(ctx, cx, groundY, 0.14 * u, u);
+  drawGroundShadow(ctx, cx + art.dx * u, groundY, 0.14 * u, u);
+
+  ctx.save();
+  ctx.translate(cx + art.dx * u, groundY);
+  if (art.fallAngle !== 0) {
+    ctx.rotate(art.fallAngle);
+  }
+  ctx.translate(-cx, -groundY + art.dy * u);
 
   drawWoodcutPoly(
     ctx,
@@ -627,6 +805,11 @@ function drawPenitentSilhouette(
     ],
     { fill: c.hood, flashing },
   );
+
+  ctx.save();
+  ctx.translate(cx, groundY - 0.12 * u);
+  ctx.rotate(art.bodyLean);
+  ctx.translate(-cx, -(groundY - 0.12 * u));
 
   drawWoodcutPoly(
     ctx,
@@ -726,6 +909,11 @@ function drawPenitentSilhouette(
     ctx.restore();
   }
 
+  ctx.save();
+  ctx.translate(cx - 0.05 * u, groundY - 0.48 * u);
+  ctx.rotate(art.weaponAngle);
+  ctx.translate(-(cx - 0.05 * u), -(groundY - 0.48 * u));
+
   drawRotatedWoodcutShaft(
     ctx,
     cx - 0.03 * u,
@@ -784,6 +972,7 @@ function drawPenitentSilhouette(
     ctx.stroke();
   }
   ctx.restore();
+  ctx.restore();
 
   if (vulnerable && !flashing) {
     drawVulnerableCracks(
@@ -797,7 +986,13 @@ function drawPenitentSilhouette(
     );
   }
 
-  return groundY - 0.84 * u;
+  ctx.restore();
+  if (!flashing) {
+    drawStrikeSlashArc(ctx, cx, groundY, u, art.slashArc);
+  }
+  ctx.restore();
+
+  return groundY - (0.84 - art.dy) * u;
 }
 
 function drawShieldKnightSilhouette(
@@ -809,10 +1004,18 @@ function drawShieldKnightSilhouette(
   flashing: boolean,
   shieldGlinting: boolean,
   vulnerable: boolean,
+  art: EnemyArticulation,
 ): number {
   const c = PALETTE.enemies.shield_knight;
 
-  drawGroundShadow(ctx, cx - 0.02 * u, groundY, 0.22 * u, u);
+  drawGroundShadow(ctx, cx - 0.02 * u + art.dx * u, groundY, 0.22 * u, u);
+
+  ctx.save();
+  ctx.translate(cx + art.dx * u, groundY);
+  if (art.fallAngle !== 0) {
+    ctx.rotate(art.fallAngle);
+  }
+  ctx.translate(-cx, -groundY + art.dy * u);
 
   drawWoodcutPoly(
     ctx,
@@ -839,6 +1042,11 @@ function drawShieldKnightSilhouette(
       hatchLit: 0.3,
     },
   );
+
+  ctx.save();
+  ctx.translate(cx, groundY - 0.26 * u);
+  ctx.rotate(art.bodyLean);
+  ctx.translate(-cx, -(groundY - 0.26 * u));
 
   drawWoodcutPoly(
     ctx,
@@ -923,6 +1131,10 @@ function drawShieldKnightSilhouette(
     ctx.restore();
   }
 
+  ctx.save();
+  ctx.translate(cx + 0.125 * u, groundY - 0.52 * u);
+  ctx.rotate(art.knightWeaponAngle);
+  ctx.translate(-(cx + 0.125 * u), -(groundY - 0.52 * u));
   drawRotatedWoodcutShaft(
     ctx,
     cx + 0.125 * u,
@@ -948,11 +1160,17 @@ function drawShieldKnightSilhouette(
       hatchLit: 0.45,
     },
   );
+  ctx.restore();
 
   const shX = cx - 0.255 * u;
   const shY = groundY - 0.65 * u;
   const shW = 0.155 * u;
   const shH = 0.61 * u;
+
+  ctx.save();
+  ctx.translate(shX + shW / 2 + art.shieldShiftX * u, shY + shH * 0.45 + art.shieldShiftY * u);
+  ctx.rotate(art.shieldTilt);
+  ctx.translate(-(shX + shW / 2), -(shY + shH * 0.45));
 
   if (shield > 0) {
     const shieldPts: [number, number][] = [
@@ -1035,6 +1253,7 @@ function drawShieldKnightSilhouette(
       ctx.restore();
     }
   }
+  ctx.restore();
 
   if (vulnerable && !flashing) {
     drawVulnerableCracks(
@@ -1048,7 +1267,13 @@ function drawShieldKnightSilhouette(
     );
   }
 
-  return groundY - 0.90 * u;
+  ctx.restore();
+  if (!flashing) {
+    drawStrikeSlashArc(ctx, cx, groundY, u, art.slashArc);
+  }
+  ctx.restore();
+
+  return groundY - (0.90 - art.dy) * u;
 }
 
 function drawExecutionerSilhouette(
@@ -1058,10 +1283,18 @@ function drawExecutionerSilhouette(
   u: number,
   flashing: boolean,
   vulnerable: boolean,
+  art: EnemyArticulation,
 ): number {
   const c = PALETTE.enemies.executioner;
 
-  drawGroundShadow(ctx, cx, groundY, 0.28 * u, u);
+  drawGroundShadow(ctx, cx + art.dx * u, groundY, 0.28 * u, u);
+
+  ctx.save();
+  ctx.translate(cx + art.dx * u, groundY);
+  if (art.fallAngle !== 0) {
+    ctx.rotate(art.fallAngle);
+  }
+  ctx.translate(-cx, -groundY + art.dy * u);
 
   drawWoodcutPoly(
     ctx,
@@ -1083,6 +1316,11 @@ function drawExecutionerSilhouette(
     ],
     { fill: c.hood, flashing },
   );
+
+  ctx.save();
+  ctx.translate(cx, groundY - 0.22 * u);
+  ctx.rotate(art.bodyLean);
+  ctx.translate(-cx, -(groundY - 0.22 * u));
 
   drawWoodcutPoly(
     ctx,
@@ -1190,6 +1428,11 @@ function drawExecutionerSilhouette(
     );
   }
 
+  ctx.save();
+  ctx.translate(cx - 0.02 * u, groundY - 0.52 * u + art.execWeaponDropY * u);
+  ctx.rotate(art.execWeaponAngle);
+  ctx.translate(-(cx - 0.02 * u), -(groundY - 0.52 * u));
+
   drawRotatedWoodcutShaft(
     ctx,
     cx - 0.17 * u,
@@ -1199,27 +1442,6 @@ function drawExecutionerSilhouette(
     0.036 * u,
     c.haft,
     flashing,
-  );
-
-  drawWoodcutPoly(
-    ctx,
-    [
-      [cx - 0.19 * u, groundY - 0.76 * u],
-      [cx - 0.11 * u, groundY - 0.46 * u],
-      [cx - 0.06 * u, groundY - 0.48 * u],
-      [cx - 0.13 * u, groundY - 0.77 * u],
-    ],
-    { fill: c.robeLight, flashing },
-  );
-  drawWoodcutPoly(
-    ctx,
-    [
-      [cx + 0.19 * u, groundY - 0.76 * u],
-      [cx + 0.045 * u, groundY - 0.61 * u],
-      [cx + 0.005 * u, groundY - 0.645 * u],
-      [cx + 0.145 * u, groundY - 0.785 * u],
-    ],
-    { fill: c.robeLight, flashing },
   );
 
   const bx = cx + 0.125 * u;
@@ -1278,6 +1500,28 @@ function drawExecutionerSilhouette(
     ctx.stroke();
     ctx.restore();
   }
+  ctx.restore();
+
+  drawWoodcutPoly(
+    ctx,
+    [
+      [cx - 0.19 * u, groundY - 0.76 * u],
+      [cx - 0.11 * u, groundY - 0.46 * u],
+      [cx - 0.06 * u, groundY - 0.48 * u],
+      [cx - 0.13 * u, groundY - 0.77 * u],
+    ],
+    { fill: c.robeLight, flashing },
+  );
+  drawWoodcutPoly(
+    ctx,
+    [
+      [cx + 0.19 * u, groundY - 0.76 * u],
+      [cx + 0.045 * u, groundY - 0.61 * u],
+      [cx + 0.005 * u, groundY - 0.645 * u],
+      [cx + 0.145 * u, groundY - 0.785 * u],
+    ],
+    { fill: c.robeLight, flashing },
+  );
 
   if (vulnerable && !flashing) {
     drawVulnerableCracks(
@@ -1291,7 +1535,13 @@ function drawExecutionerSilhouette(
     );
   }
 
-  return groundY - 1.03 * u;
+  ctx.restore();
+  if (!flashing) {
+    drawStrikeSlashArc(ctx, cx, groundY, u, art.slashArc);
+  }
+  ctx.restore();
+
+  return groundY - (1.03 - art.dy) * u;
 }
 
 export function drawEnemySilhouette(
@@ -1302,12 +1552,15 @@ export function drawEnemySilhouette(
   flashing: boolean,
   enemy: EnemyState | undefined,
   pulse: BattleVisualPulse,
+  pose: EnemyPose = { id: 'idle', progress: 0 },
 ): number {
   const { W, groundY, Hz, stump } = layout;
   const u = Math.min(Hz, 0.55 * W);
   const vulnerable = enemy?.phase === 'vulnerable';
+  const art = resolveEnemyArticulation(pose, enemy?.phase);
 
   ctx.save();
+  ctx.globalAlpha = art.alpha;
 
   let topY: number;
   if (enemyId === 'penitent') {
@@ -1318,6 +1571,7 @@ export function drawEnemySilhouette(
       u,
       flashing,
       vulnerable,
+      art,
     );
   } else if (enemyId === 'shield_knight') {
     topY = drawShieldKnightSilhouette(
@@ -1329,6 +1583,7 @@ export function drawEnemySilhouette(
       flashing,
       pulse.shieldGlinting,
       vulnerable,
+      art,
     );
   } else if (enemyId === 'executioner') {
     topY = drawExecutionerSilhouette(
@@ -1338,6 +1593,7 @@ export function drawEnemySilhouette(
       u,
       flashing,
       vulnerable,
+      art,
     );
   } else {
     drawWoodcutPoly(
@@ -1353,8 +1609,8 @@ export function drawEnemySilhouette(
     topY = groundY - stump.h;
   }
 
-  if (enemy?.phase === 'stunned') {
-    topY = drawStunnedStarRing(ctx, centerX, topY, u, enemy.phaseElapsedMs);
+  if (enemy?.phase === 'stunned' && pose.id !== 'dead') {
+    topY = drawStunnedStarRing(ctx, centerX + art.dx * u, topY, u, enemy.phaseElapsedMs);
   }
 
   if (pulse.parryRingAlpha > 0) {

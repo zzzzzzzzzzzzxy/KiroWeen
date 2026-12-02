@@ -440,3 +440,58 @@ export const MODEL_STYLE = {
   nameplateFontPx: 12,
   phaseFontPx: 10,
 } as const;
+
+export const POSE_STYLE = {
+  enemyIdleCycleMs: 1200,
+  enemyHitMs: 180,
+  enemyStrikeMs: 220,
+  enemyDeadMs: 500,
+  enemyStunFallbackMs: 1500,
+  enemyStunWobbleCycles: 3,
+  zombieHitMs: 240,
+  zombieEndMs: 480,
+} as const;
+
+export const TITLE_STYLE = {
+  maxWidthPx: 520,
+  sideMarginPx: 16,
+  topSafePx: 74,
+  bottomPadPx: 12,
+  maxPanelHeightPx: 256,
+  minPanelHeightPx: 168,
+  padXPx: 22,
+  padYPx: 16,
+  borderWidthPx: 3,
+  innerInsetPx: 5,
+  accentBarHeightPx: 6,
+  titleFontPx: 30,
+  subtitleFontPx: 17,
+  taglineFontPx: 14,
+  taglineMinFontPx: 11,
+  buttonWidthPx: 180,
+  buttonHeightPx: 42,
+  buttonFontPx: 18,
+  promptFontPx: 12,
+} as const;
+
+export const TUTORIAL_STYLE = {
+  sideMarginPx: 12,
+  topGapPx: 6,
+  bottomGapPx: 6,
+  maxWidthPx: 760,
+  minHeightPx: 42,
+  maxHeightPx: 58,
+  borderWidthPx: 2.5,
+  innerInsetPx: 3,
+  chipWidthDesktopPx: 98,
+  chipWidthMobilePx: 76,
+  skipWidthDesktopPx: 92,
+  skipWidthMobilePx: 78,
+  skipPadXPx: 8,
+  skipHeightPx: 30,
+  chipFontPx: 12,
+  bodyFontPx: 13,
+  bodyMinFontPx: 10,
+  skipFontPx: 12,
+  scratchMinRad: 0.25,
+} as const;

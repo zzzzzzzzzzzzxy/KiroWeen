@@ -5,6 +5,7 @@ import {
   drawWoodcutPoly,
 } from './battle-view';
 import { LINE_WIDTHS, PALETTE } from './palette';
+import type { ZombiePose as ZombieActionPose } from './poses';
 
 export interface ZombiePose {
   lean: number;
@@ -18,6 +19,15 @@ export interface ZombieVisualFlags {
   burnoutActive?: boolean;
   nowMs?: number;
   zombieFlashing?: boolean;
+  zombiePose?: ZombieActionPose;
+}
+
+interface ResolvedZombiePose extends ZombiePose {
+  hipDx: number;
+  hipDy: number;
+  celebrate: boolean;
+  defeatEye: boolean;
+  hitTint: boolean;
 }
 
 export const ZOMBIE_POSES: readonly ZombiePose[] = [
@@ -48,19 +58,91 @@ function zombieScale(Hz: number): number {
   return Hz * MODEL_STYLE.zombieScaleRatio;
 }
 
+function resolveZombiePoseGeometry(
+  frameIndex: number,
+  zombiePose?: ZombieActionPose,
+): ResolvedZombiePose {
+  const idx = ((Math.floor(frameIndex) % 12) + 12) % 12;
+  const base = ZOMBIE_POSES[idx];
+  if (!zombiePose || zombiePose.id === 'walk') {
+    return {
+      ...base,
+      hipDx: 0,
+      hipDy: 0,
+      celebrate: false,
+      defeatEye: false,
+      hitTint: false,
+    };
+  }
+  const p = Math.max(0, Math.min(1, zombiePose.progress));
+  switch (zombiePose.id) {
+    case 'hit':
+      return {
+        lean: -22 * (1 - 0.35 * p),
+        legF: 26,
+        legB: -12,
+        arm: -68,
+        hipDx: -0.04 * (1 - p),
+        hipDy: 0.025,
+        celebrate: false,
+        defeatEye: false,
+        hitTint: true,
+      };
+    case 'burnout':
+      return {
+        lean: 24,
+        legF: 12,
+        legB: -14,
+        arm: 14 + Math.sin(p * Math.PI * 6) * 7,
+        hipDx: 0,
+        hipDy: 0.032,
+        celebrate: false,
+        defeatEye: false,
+        hitTint: false,
+      };
+    case 'victory':
+      return {
+        lean: -9,
+        legF: 24,
+        legB: -22,
+        arm: 162 - Math.sin(p * Math.PI * 2) * 14,
+        hipDx: 0,
+        hipDy: -0.03 * Math.abs(Math.sin(p * Math.PI * 2)),
+        celebrate: true,
+        defeatEye: false,
+        hitTint: false,
+      };
+    case 'defeat': {
+      const ease = 1 - (1 - p) * (1 - p);
+      return {
+        lean: 66 * ease,
+        legF: 60 * ease,
+        legB: -48 * ease,
+        arm: 24,
+        hipDx: -0.05 * ease,
+        hipDy: 0.22 * ease,
+        celebrate: false,
+        defeatEye: true,
+        hitTint: false,
+      };
+    }
+  }
+}
+
 export function zombieArmPoints(
   frameIndex: number,
   x: number,
   groundY: number,
   Hz: number,
+  zombiePose?: ZombieActionPose,
 ): ZombieArmPoints {
-  const idx = ((Math.floor(frameIndex) % 12) + 12) % 12;
-  const pose = ZOMBIE_POSES[idx];
+  const pose = resolveZombiePoseGeometry(frameIndex, zombiePose);
   const s = zombieScale(Hz);
-  const hipY = groundY - 0.42 * s;
+  const hipX = x + pose.hipDx * s;
+  const hipY = groundY - (0.42 - pose.hipDy) * s;
   const leanRad = pose.lean * DEG_TO_RAD;
   const armRad = pose.arm * DEG_TO_RAD;
-  const shoulderX = x + Math.sin(leanRad) * 0.34 * s;
+  const shoulderX = hipX + Math.sin(leanRad) * 0.34 * s;
   const shoulderY = hipY - Math.cos(leanRad) * 0.34 * s;
   const armLen = 0.28 * s;
   return {
@@ -129,21 +211,21 @@ export function drawZombie(
   flags?: ZombieVisualFlags,
 ): void {
   const idx = ((Math.floor(frameIndex) % 12) + 12) % 12;
-  const pose = ZOMBIE_POSES[idx];
+  const pose = resolveZombiePoseGeometry(frameIndex, flags?.zombiePose);
   const s = zombieScale(Hz);
-  const hipX = x;
-  const hipY = groundY - 0.42 * s;
-  const legLen = 0.42 * s;
+  const hipX = x + pose.hipDx * s;
+  const hipY = groundY - (0.42 - pose.hipDy) * s;
+  const legLen = Math.max(0.18 * s, groundY - hipY);
   const leanRad = pose.lean * DEG_TO_RAD;
   const legFRad = pose.legF * DEG_TO_RAD;
   const legBRad = pose.legB * DEG_TO_RAD;
   const armRad = pose.arm * DEG_TO_RAD;
   const flashing = Boolean(flags?.zombieFlashing);
-  const burnout = Boolean(flags?.burnoutActive);
+  const burnout = Boolean(flags?.burnoutActive) || flags?.zombiePose?.id === 'burnout';
 
   drawGroundShadow(ctx, hipX, groundY, 0.24 * s, s);
 
-  if (flashing) {
+  if (flashing || pose.hitTint) {
     ctx.save();
     ctx.fillStyle = PALETTE.zombie.flashAura;
     ctx.beginPath();
@@ -252,13 +334,27 @@ export function drawZombie(
 
   if (!flashing) {
     ctx.save();
-    ctx.fillStyle = PALETTE.zombie.eye;
-    ctx.beginPath();
-    ctx.arc(headX + 0.45 * headR, headY - 0.14 * headR, 0.23 * headR, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = PALETTE.ink;
-    ctx.lineWidth = LINE_WIDTHS.thin;
-    ctx.stroke();
+    if (pose.defeatEye) {
+      const ex = headX + 0.45 * headR;
+      const ey = headY - 0.14 * headR;
+      const er = 0.22 * headR;
+      ctx.strokeStyle = PALETTE.ink;
+      ctx.lineWidth = LINE_WIDTHS.detail;
+      ctx.beginPath();
+      ctx.moveTo(ex - er, ey - er);
+      ctx.lineTo(ex + er, ey + er);
+      ctx.moveTo(ex + er, ey - er);
+      ctx.lineTo(ex - er, ey + er);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = PALETTE.zombie.eye;
+      ctx.beginPath();
+      ctx.arc(headX + 0.45 * headR, headY - 0.14 * headR, 0.23 * headR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = PALETTE.ink;
+      ctx.lineWidth = LINE_WIDTHS.thin;
+      ctx.stroke();
+    }
 
     ctx.strokeStyle = PALETTE.zombie.headphone;
     ctx.lineWidth = LINE_WIDTHS.outline + 1.2;
@@ -288,6 +384,7 @@ export function drawZombie(
     x,
     groundY,
     Hz,
+    flags?.zombiePose,
   );
   const dx = handX - shoulderX;
   const dy = handY - shoulderY;
@@ -324,7 +421,7 @@ export function drawZombie(
   const bladeHalf = 0.042 * s;
   const bladeColor = burnout
     ? PALETTE.zombie.burnoutBlade
-    : idx === 7 || idx === 8
+    : pose.celebrate || idx === 7 || idx === 8
       ? PALETTE.zombie.sawBladeActive
       : PALETTE.zombie.sawBlade;
 
