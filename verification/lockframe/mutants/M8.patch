@@ -1,12 +1,13 @@
 diff --git a/src/core/game-state.ts b/src/core/game-state.ts
-index af7d51a..ab1c730 100644
 --- a/src/core/game-state.ts
 +++ b/src/core/game-state.ts
-@@ -110,7 +110,6 @@ export function applyRotation(
-       ? s.lastSampleTime + ((line - a) / dT) * dt
-       : time;
-     if (tc - s.lastHitTime < hitbox.lockMs - LOCK_EPS_MS) {
--      continue;
-     }
-     const crit = dir === -1;
-     const damage = base * (crit ? reverseMult : forwardMult);
+@@ -359,9 +359,6 @@
+   if (!s.burnoutActive) {
+     for (const { dir, line } of crossingLines(a, b, HIT_BOUNDARY, fpr)) {
+       const tc = tcOf(line);
+-      if (tc - s.lastBoundary7LockMs < LOCK_MS - LOCK_EPS_MS) {
+-        continue;
+-      }
+       if (dir === 1) {
+         const isSlash =
+           !Number.isFinite(s.lastRedHitMs) ||

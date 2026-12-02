@@ -1,0 +1,12 @@
+diff --git a/src/core/game-state.ts b/src/core/game-state.ts
+--- a/src/core/game-state.ts
++++ b/src/core/game-state.ts
+@@ -458,7 +458,7 @@
+     } else {
+       s.hitsNormal += 1;
+     }
+-    s.hitTimes.push(ev.time);
++    s.hitTimes.unshift(ev.time);
+   }
+   pruneHitTimes(s, nowMs);
+ 

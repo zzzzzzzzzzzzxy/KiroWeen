@@ -1,0 +1,13 @@
+diff --git a/src/core/game-state.ts b/src/core/game-state.ts
+--- a/src/core/game-state.ts
++++ b/src/core/game-state.ts
+@@ -396,9 +396,6 @@
+     if (modifiers?.hasSecondSawLine) {
+       for (const { line } of crossingLines(a, b, SECOND_SAW_BOUNDARY, fpr)) {
+         const tc = tcOf(line);
+-        if (tc - s.lastBoundary75LockMs < LOCK_MS - LOCK_EPS_MS) {
+-          continue;
+-        }
+         s.lastBoundary75LockMs = tc;
+         s.lastRedHitMs = tc;
+         events.push({

@@ -1,12 +1,12 @@
 diff --git a/src/core/game-state.ts b/src/core/game-state.ts
-index ac461e9..c8e9530 100644
 --- a/src/core/game-state.ts
 +++ b/src/core/game-state.ts
-@@ -273,7 +273,6 @@ export function applyRotation(
-     hits.push({ crit, damage, time: tc });
+@@ -460,8 +460,6 @@
+     }
+     s.hitTimes.push(ev.time);
    }
-   s.lastSampleTime = time;
--  pruneHitTimes(s, time);
- 
-   return hits;
+-  pruneHitTimes(s, nowMs);
+-
+   s.lastDemoSampleTime = nowMs;
+   return events;
  }

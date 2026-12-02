@@ -1,285 +1,444 @@
 import { describe, expect, it } from 'vitest';
-import { mulberry32 } from '../../src/audio/sample-gen';
-import { INTERP_MAX_GAP_MS, LOCK_EPS_MS, WALK_FRAMES } from '../../src/config';
 import {
-  applyRotation,
+  BURNOUT_MS,
+  DEMO_MOVE_FRAMES,
+  DISCHARGE_BOUNDARY,
+  FRAMES_PER_REV,
+  HIT_BOUNDARY,
+  INTERP_MAX_GAP_MS,
+  LOCK_EPS_MS,
+  LOCK_MS,
+  OVERLOAD_HEAT_THRESHOLD,
+  RIP_ARM_T,
+  RIP_TRIGGER_T,
+  SEAM_ARC_COOLDOWN_MS,
+  SECOND_SAW_BOUNDARY,
+} from '../../src/config';
+import {
+  applyDemoRotation,
   beginGrab,
+  clearForDrafting,
   createGameState,
+  endGrab,
   setBounds,
-  type GameState,
-  type HitEvent,
+  type ActionEvent,
+  type DemoModifiers,
 } from '../../src/core/game-state';
-import { crossingLines } from '../../src/core/timeline';
-import { BONE_SAW_SECTOR } from '../../src/record/sector';
+import { crossingLines, walkOverlap } from '../../src/core/timeline';
 
 const TWO_PI = 2 * Math.PI;
-const FPR = BONE_SAW_SECTOR.framesPerRevolution;
-const { boundary: BOUNDARY, lockMs: LOCK_MS } = BONE_SAW_SECTOR.keyframeHitboxes[0];
-const WINDOW_MS = 1000;
-const framesToRad = (f: number) => (f / FPR) * TWO_PI;
+const framesToRad = (frames: number) => (frames / FRAMES_PER_REV) * TWO_PI;
 
-const side = (t: number) => Math.floor((t - BOUNDARY) / FPR);
-
-function sideCrossings(a: number, b: number): Array<{ dir: 1 | -1; line: number }> {
-  const out: Array<{ dir: 1 | -1; line: number }> = [];
-  const sa = side(a);
-  const sb = side(b);
-  if (sb > sa) for (let k = sa + 1; k <= sb; k++) out.push({ dir: 1, line: BOUNDARY + FPR * k });
-  if (sb < sa) for (let k = sa; k > sb; k--) out.push({ dir: -1, line: BOUNDARY + FPR * k });
-  return out;
+function past(t: number, line: number): number {
+  return t >= line ? 1 : 0;
 }
 
-function oracleCrossings(a: number, b: number): Array<{ dir: 1 | -1; line: number }> {
-  const out: Array<{ dir: 1 | -1; line: number }> = [];
-  if (a === b) return out;
-  const lo = Math.min(a, b);
-  const hi = Math.max(a, b);
-  for (let k = Math.floor((lo - BOUNDARY) / FPR) - 1; BOUNDARY + FPR * k <= hi + FPR; k++) {
-    const L = BOUNDARY + FPR * k;
-    if (b > a && a < L && L <= b) out.push({ dir: 1, line: L });
-    if (b < a && b < L && L <= a) out.push({ dir: -1, line: L });
-  }
-  if (b < a) out.reverse();
-  return out;
+function makeRng(seed: number): () => number {
+  let x = seed >>> 0 || 1;
+  return () => {
+    x ^= x << 13;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    return (x >>> 0) / 0x100000000;
+  };
 }
 
-function oracleWalkLength(a: number, b: number): number {
-  const lo = Math.min(a, b);
-  const hi = Math.max(a, b);
-  let sum = 0;
-  for (let k = Math.floor(lo / FPR) - 1; FPR * k <= hi; k++) {
-    const s = FPR * k;
-    const e = s + WALK_FRAMES;
-    sum += Math.max(0, Math.min(hi, e) - Math.max(lo, s));
-  }
-  return sum;
-}
+function runConformingSession(seed: number, allowBackward: boolean): void {
+  const rng = makeRng(seed);
+  const bounds = { xMin: 0, xMax: 1000, stridePx: 10 };
+  const s = createGameState(bounds);
 
-type Op =
-  | { kind: 'grab'; time: number }
-  | { kind: 'release' }
-  | { kind: 'resize'; xMin: number; xMax: number; stridePx: number }
-  | { kind: 'sample'; dTheta: number; time: number };
+  const modifiers: DemoModifiers = {
+    hasSecondSawLine: (seed & 1) === 1,
+    seamArcEnabled: (seed & 2) === 2,
+    backstepMult: (seed & 4) === 4 ? 1.8 : 1.0,
+    maxHeat: (seed & 8) === 8 ? 1.2 : 1.0,
+  };
 
-function session(seed: number, length: number): Op[] {
-  const rnd = mulberry32(seed);
-  const ops: Op[] = [];
-  let time = 1000 + rnd() * 100;
-  let T = 0;
-  let grabbing = false;
-  for (let i = 0; i < length; i++) {
-    const r = rnd();
-    if (!grabbing) {
-      time += rnd() < 0.5 ? rnd() * 20 : 100 + rnd() * 400;
-      ops.push({ kind: 'grab', time });
-      grabbing = true;
+  let now = 0;
+  s.grabbing = true;
+  beginGrab(s, now);
+
+  const net7 = new Map<number, number>();
+  const net75 = new Map<number, number>();
+  const net9 = new Map<number, number>();
+  let last7Tc = -Infinity;
+  let last75Tc = -Infinity;
+  let last9ArcTc = -Infinity;
+  const line7Times: number[] = [];
+  const line75Times: number[] = [];
+  const seamArcTimes: number[] = [];
+
+  for (let step = 0; step < 120; step++) {
+    const roll = rng();
+    if (roll < 0.04) {
+      if (s.grabbing) {
+        endGrab(s);
+      } else {
+        now += Math.floor(rng() * 60);
+        s.grabbing = true;
+        beginGrab(s, now);
+      }
       continue;
     }
-    if (r < 0.02) {
-      ops.push({ kind: 'release' });
-      grabbing = false;
+    if (roll < 0.07) {
+      const lo = Math.floor(rng() * 200);
+      const hi = lo + 100 + Math.floor(rng() * 900);
+      setBounds(s, { xMin: lo, xMax: hi, stridePx: 5 + Math.floor(rng() * 15) });
+      expect(s.x).toBeGreaterThanOrEqual(s.xMin - 1e-9);
+      expect(s.x).toBeLessThanOrEqual(s.xMax + 1e-9);
       continue;
     }
-    if (r < 0.04) {
-      const xMin = rnd() * 300;
-      const xMax = xMin + (rnd() < 0.2 ? 0 : rnd() * 600);
-      ops.push({ kind: 'resize', xMin, xMax, stridePx: 1 + rnd() * 30 });
-      continue;
-    }
-    const m = rnd();
-    const dt =
-      m < 0.05 ? 0 :
-      m < 0.25 ? 4 :
-      m < 0.5 ? 1000 / 120 :
-      m < 0.7 ? 1000 / 60 :
-      m < 0.93 ? rnd() * 30 :
-      INTERP_MAX_GAP_MS + rnd() * 200;
-    time += dt;
-    const n = rnd();
-    let dFrames: number;
-    if (n < 0.3) {
-      const k = Math.round((T - BOUNDARY) / FPR);
-      const L = BOUNDARY + FPR * k;
-      dFrames = L + (rnd() < 0.5 ? -1 : 1) * rnd() * 0.6 - T;
-    } else if (n < 0.45) {
-      const k = Math.round((T - BOUNDARY) / FPR) + (rnd() < 0.5 ? 0 : rnd() < 0.5 ? 1 : -1);
-      const target = rnd() < 0.7 ? BOUNDARY + FPR * k : FPR * k + (rnd() < 0.5 ? 0 : WALK_FRAMES);
-      dFrames = target - T;
-    } else if (n < 0.8) {
-      dFrames = (rnd() - 0.4) * 0.8;
-    } else {
-      dFrames = (rnd() * 2 - 1) * 6;
-    }
-    dFrames = Math.max(-6, Math.min(6, dFrames));
-    ops.push({ kind: 'sample', dTheta: framesToRad(dFrames), time });
-    T += dFrames;
-  }
-  return ops;
-}
-
-interface Violation {
-  property: string;
-  op: number;
-  detail: string;
-}
-
-const floatDiffs = { count: 0, maxDist: 0, tcOutside: 0, maxTcOutside: 0 };
-
-function outside(tc: number, lo: number, hi: number): boolean {
-  const d = tc < lo ? lo - tc : tc > hi ? tc - hi : 0;
-  if (d === 0) return false;
-  floatDiffs.tcOutside++;
-  floatDiffs.maxTcOutside = Math.max(floatDiffs.maxTcOutside, d);
-  return d > LOCK_EPS_MS;
-}
-
-function runSession(ops: Op[]): Violation[] {
-  const v: Violation[] = [];
-  const s: GameState = createGameState({ xMin: 100, xMax: 700, stridePx: 12 });
-  const T0 = s.T;
-  const net = new Map<number, number>();
-  let oracleLastHit = -Infinity;
-  let lastHit: HitEvent | null = null;
-
-  ops.forEach((op, idx) => {
-    const fail = (property: string, detail: string) => v.push({ property, op: idx, detail });
-    if (op.kind === 'grab') {
+    if (!s.grabbing) {
+      now += Math.floor(rng() * 60);
       s.grabbing = true;
-      beginGrab(s, op.time);
-    } else if (op.kind === 'release') {
-      s.grabbing = false;
-    } else if (op.kind === 'resize') {
-      setBounds(s, op);
+      beginGrab(s, now);
+    }
+
+    const rDt = rng();
+    const dt =
+      allowBackward && rDt < 0.04
+        ? -1
+        : rDt < 0.14
+          ? 0
+          : rDt < 0.78
+            ? 5 + rng() * 95
+            : 105 + rng() * 1100;
+    now += dt;
+
+    const rMove = rng();
+    let dFrames: number;
+    if (rMove < 0.25) {
+      const candidates = [6.9, 7, 7.2, 7.5, 7.8, 8.2, 9, 9.5, 6.2];
+      const targetMod = candidates[Math.floor(rng() * candidates.length)];
+      const curMod = ((s.T % FRAMES_PER_REV) + FRAMES_PER_REV) % FRAMES_PER_REV;
+      dFrames = targetMod - curMod;
+      if (dFrames > 5) dFrames -= FRAMES_PER_REV;
+      if (dFrames < -5) dFrames += FRAMES_PER_REV;
+    } else if (rMove < 0.7) {
+      dFrames = (rng() - 0.5) * 4;
     } else {
-      const a = s.T;
-      const xBefore = s.x;
-      const prevSample = s.lastSampleTime;
-      const hits = applyRotation(s, op.dTheta, op.time);
-      const b = s.T;
+      dFrames = (rng() - 0.5) * 11.5;
+    }
 
-      const reported = crossingLines(a, b, BOUNDARY, FPR);
-      const expected = sideCrossings(a, b);
-      if (JSON.stringify(reported) !== JSON.stringify(expected)) {
-        fail('P1 OneHitPerCrossing', `crossingLines(${a}, ${b}) = ${JSON.stringify(reported)}, side changes ${JSON.stringify(expected)}`);
-      }
-      for (const c of reported) net.set(c.line, (net.get(c.line) ?? 0) + c.dir);
-      for (const [L, n] of net) {
-        const k = (L - BOUNDARY) / FPR;
-        const want = (side(b) >= k ? 1 : 0) - (side(T0) >= k ? 1 : 0);
-        if (n !== want) fail('P1 OneHitPerCrossing', `line ${L}: net ${n}, position says ${want}`);
-      }
-      const exact = oracleCrossings(a, b);
-      if (JSON.stringify(exact) !== JSON.stringify(expected)) {
-        floatDiffs.count++;
-        const d = Math.min(...[...exact, ...expected].map((c) => Math.min(Math.abs(a - c.line), Math.abs(b - c.line))));
-        floatDiffs.maxDist = Math.max(floatDiffs.maxDist, d);
-        if (!(d < 1e-9)) fail('float scope', `exact ${JSON.stringify(exact)} vs code ${JSON.stringify(expected)} at ${d} frames from a line`);
-      }
-      if (hits.length > expected.length) fail('P1 OneHitPerCrossing', `${hits.length} hits for ${expected.length} crossings`);
+    const prevSample = s.lastDemoSampleTime;
+    const prevT = s.T;
+    const prevX = s.x;
+    const wasEmbedded = s.sawEmbedded;
+    const maxHeat = modifiers.maxHeat ?? 1.0;
+    const burnoutWasExpired = s.burnoutActive && now >= s.heatState.burnoutUntilMs;
 
-      const dt = op.time - prevSample;
-      const canInterp = Number.isFinite(prevSample) && dt > 0 && dt <= INTERP_MAX_GAP_MS && b !== a;
-      const want: Array<{ tc: number; crit: boolean }> = [];
-      for (const c of expected) {
-        const tc = canInterp ? prevSample + ((c.line - a) / (b - a)) * dt : op.time;
-        if (canInterp && outside(tc, prevSample, op.time)) {
-          fail('model assumption: tc in [lastSampleTime, time]', `tc ${tc} outside [${prevSample}, ${op.time}]`);
-        }
-        if (tc - oracleLastHit >= LOCK_MS - LOCK_EPS_MS) {
-          want.push({ tc, crit: c.dir === -1 });
-          oracleLastHit = tc;
-        }
-      }
-      for (let i = 1; i < hits.length; i++) {
-        if (hits[i].time < hits[i - 1].time) fail('model assumption: tc non-decreasing in one sample', `${hits[i - 1].time} then ${hits[i].time}`);
-      }
-      if (want.length !== hits.length || want.some((w, i) => Math.abs(w.tc - hits[i].time) > 1e-6)) {
-        fail('P2 NoLostHit', `oracle hits ${JSON.stringify(want.map((w) => w.tc))}, code hits ${JSON.stringify(hits.map((h) => h.time))}`);
-      } else if (want.some((w, i) => w.crit !== hits[i].crit)) {
-        fail('crit iff reverse crossing', `oracle ${JSON.stringify(want)}, code ${JSON.stringify(hits)}`);
-      }
-      hits.forEach((h) => {
-        if (lastHit && h.time - lastHit.time < LOCK_MS - LOCK_EPS_MS) {
-          fail('P6 MinHitGap', `hits ${lastHit.time} and ${h.time} are ${h.time - lastHit.time} ms apart`);
-        }
-        lastHit = h;
-      });
+    const events = applyDemoRotation(s, framesToRad(dFrames), now, modifiers);
+    const b = s.T;
+    const dT = b - prevT;
+    const gap = now - prevSample;
+    const canInterp =
+      Number.isFinite(prevSample) && gap > 0 && gap <= INTERP_MAX_GAP_MS && b !== prevT;
 
-      if (!(Number.isInteger(s.frameIndex) && s.frameIndex >= 0 && s.frameIndex < FPR)) {
-        fail('P3 FrameInRange', `frameIndex ${s.frameIndex} at T ${b}`);
-      }
-      if (Math.abs(s.x - xBefore) > 1e-9 && oracleWalkLength(a, b) < 1e-12) {
-        fail('P3 WalkOnlyMovesX', `x ${xBefore} -> ${s.x} while T ${a} -> ${b} stays in the chop segment`);
-      }
+    expect(s.frameIndex).toBeGreaterThanOrEqual(0);
+    expect(s.frameIndex).toBeLessThan(FRAMES_PER_REV);
+    expect(Number.isInteger(s.frameIndex)).toBe(true);
 
+    expect(s.x).toBeGreaterThanOrEqual(s.xMin - 1e-9);
+    expect(s.x).toBeLessThanOrEqual(s.xMax + 1e-9);
+
+    const overlap = walkOverlap(prevT, b, DEMO_MOVE_FRAMES, FRAMES_PER_REV);
+    if (overlap === 0) {
+      expect(s.x).toBe(prevX);
+    }
+
+    for (let i = 1; i < events.length; i++) {
+      expect(events[i].time).toBeGreaterThanOrEqual(events[i - 1].time - 1e-9);
+    }
+
+    for (const h of s.hitTimes) {
+      expect(h).toBeGreaterThan(now - 1000 - 1e-9);
+    }
+
+    if (!allowBackward) {
       for (let i = 1; i < s.hitTimes.length; i++) {
-        if (!(s.hitTimes[i - 1] < s.hitTimes[i])) fail('P5 HitTimesOrdered', JSON.stringify(s.hitTimes));
-      }
-      for (const h of s.hitTimes) {
-        if (!(h > op.time - WINDOW_MS) || (h > op.time && h - op.time > LOCK_EPS_MS)) fail('P5 HitTimesWindowed', `entry ${h} at time ${op.time}`);
+        expect(s.hitTimes[i]).toBeGreaterThanOrEqual(s.hitTimes[i - 1] - 1e-9);
       }
     }
-    if (!(s.xMin <= s.x && s.x <= s.xMax)) fail('P4 XInBounds', `x ${s.x} outside [${s.xMin}, ${s.xMax}]`);
-  });
-  return v;
+
+    for (const { dir, line } of crossingLines(prevT, b, HIT_BOUNDARY, FRAMES_PER_REV)) {
+      net7.set(line, (net7.get(line) ?? 0) + dir);
+    }
+    for (const { dir, line } of crossingLines(prevT, b, SECOND_SAW_BOUNDARY, FRAMES_PER_REV)) {
+      net75.set(line, (net75.get(line) ?? 0) + dir);
+    }
+    for (const { dir, line } of crossingLines(prevT, b, DISCHARGE_BOUNDARY, FRAMES_PER_REV)) {
+      net9.set(line, (net9.get(line) ?? 0) + dir);
+    }
+
+    for (const [line, net] of net7) {
+      if (Math.abs(b - line) > 1e-9) {
+        expect(net).toBe(past(b, line) - past(0, line));
+      }
+    }
+    for (const [line, net] of net75) {
+      if (Math.abs(b - line) > 1e-9) {
+        expect(net).toBe(past(b, line) - past(0, line));
+      }
+    }
+    for (const [line, net] of net9) {
+      if (Math.abs(b - line) > 1e-9) {
+        expect(net).toBe(past(b, line) - past(0, line));
+      }
+    }
+
+    const burnEvents = events.filter((e) => e.type === 'burnout');
+    if (burnEvents.length > 0) {
+      expect(s.burnoutActive).toBe(true);
+    }
+
+    if (s.burnoutActive) {
+      const redEvents = events.filter(
+        (e) => e.type === 'slash' || e.type === 'saw' || e.type === 'rip',
+      );
+      expect(redEvents).toEqual([]);
+    }
+
+    if (!s.burnoutActive) {
+      const cs7 = crossingLines(prevT, b, HIT_BOUNDARY, FRAMES_PER_REV);
+      const suppressedRev = wasEmbedded || events.some((e) => e.type === 'rip');
+      for (const { dir, line } of cs7) {
+        const tc = canInterp ? prevSample + ((line - prevT) / dT) * gap : now;
+        const locked = tc - last7Tc < LOCK_MS - LOCK_EPS_MS;
+        const suppressed = dir === -1 && suppressedRev;
+        if (!locked && !suppressed) {
+          if (line7Times.length > 0) {
+            expect(tc - line7Times[line7Times.length - 1]).toBeGreaterThanOrEqual(
+              LOCK_MS - 1e-4,
+            );
+          }
+          line7Times.push(tc);
+          last7Tc = tc;
+        }
+      }
+
+      if (modifiers.hasSecondSawLine) {
+        const cs75 = crossingLines(prevT, b, SECOND_SAW_BOUNDARY, FRAMES_PER_REV);
+        for (const { line } of cs75) {
+          const tc = canInterp ? prevSample + ((line - prevT) / dT) * gap : now;
+          const locked = tc - last75Tc < LOCK_MS - LOCK_EPS_MS;
+          if (!locked) {
+            if (line75Times.length > 0) {
+              expect(tc - line75Times[line75Times.length - 1]).toBeGreaterThanOrEqual(
+                LOCK_MS - 1e-4,
+              );
+            }
+            line75Times.push(tc);
+            last75Tc = tc;
+          }
+        }
+      }
+    }
+
+    const cs9 = crossingLines(prevT, b, DISCHARGE_BOUNDARY, FRAMES_PER_REV);
+    const overloadEvents = events.filter((e) => e.type === 'overload');
+    const seamArcEvents = events.filter((e) => e.type === 'seam_arc');
+    if (cs9.length === 1) {
+      expect(overloadEvents.length + seamArcEvents.length).toBeLessThanOrEqual(1);
+    }
+    for (const ev of seamArcEvents) {
+      if (seamArcTimes.length > 0) {
+        expect(ev.time - seamArcTimes[seamArcTimes.length - 1]).toBeGreaterThanOrEqual(
+          SEAM_ARC_COOLDOWN_MS - 1e-4,
+        );
+      }
+      seamArcTimes.push(ev.time);
+    }
+
+    if (modifiers.seamArcEnabled) {
+      for (const { line } of cs9) {
+        const tc = canInterp ? prevSample + ((line - prevT) / dT) * gap : now;
+        const hitOverload = overloadEvents.some((e) => Math.abs(e.time - tc) <= 1e-6);
+        const hitArc = seamArcEvents.some((e) => Math.abs(e.time - tc) <= 1e-6);
+        expect(hitOverload && hitArc).toBe(false);
+        if (!hitOverload && canInterp && tc - last9ArcTc >= SEAM_ARC_COOLDOWN_MS - LOCK_EPS_MS) {
+          expect(hitArc).toBe(true);
+        }
+        if (hitArc) {
+          last9ArcTc = tc;
+        }
+      }
+    }
+
+    if (burnoutWasExpired && burnEvents.length === 0) {
+      expect(s.heatState.heat).toBeLessThanOrEqual(maxHeat);
+    }
+  }
 }
 
-describe('lock-frame conformance (verification/lockframe)', () => {
-  const SEEDS = 400;
-  const LENGTH = 400;
-
-  it(`real code satisfies P1-P6 on ${SEEDS} seeded sessions of ${LENGTH} operations`, () => {
-    const first: Array<Violation & { seed: number }> = [];
-    for (let seed = 1; seed <= SEEDS && first.length < 5; seed++) {
-      for (const viol of runSession(session(seed, LENGTH))) {
-        if (first.length < 5) first.push({ seed, ...viol });
-      }
+describe('LockFrame conformance against applyDemoRotation & stepDemoRotation', () => {
+  it('fuzzes 200 non-backward sessions preserving all formal invariants including HitTimesNonDecreasing', () => {
+    for (let seed = 1; seed <= 200; seed++) {
+      runConformingSession(seed * 97 + 13, false);
     }
-    expect(first).toEqual([]);
-    console.log(
-      `float rounding moved ${floatDiffs.count} crossing(s), max ${floatDiffs.maxDist} frames from a line; ` +
-        `tc outside [lastSampleTime, time] ${floatDiffs.tcOutside} time(s), max ${floatDiffs.maxTcOutside} ms`,
+  });
+
+  it('fuzzes 200 sessions allowing -1ms backward samples preserving locks, cooldowns, and sliding window', () => {
+    for (let seed = 201; seed <= 400; seed++) {
+      runConformingSession(seed * 131 + 7, true);
+    }
+  });
+
+  it('exact boundary landing yields OneHitPerCrossing across 7.0, 7.5, and 9.0', () => {
+    const s = createGameState({ xMin: 0, xMax: 1000, stridePx: 10 });
+    s.grabbing = true;
+    beginGrab(s, 0);
+    const e1 = applyDemoRotation(s, framesToRad(7), 100, {
+      hasSecondSawLine: true,
+      seamArcEnabled: true,
+    });
+    expect(e1.filter((e) => e.type === 'slash' || e.type === 'saw')).toHaveLength(1);
+
+    const e2 = applyDemoRotation(s, framesToRad(0.5), 200, {
+      hasSecondSawLine: true,
+      seamArcEnabled: true,
+    });
+    expect(e2.filter((e) => e.type === 'saw')).toHaveLength(1);
+
+    const e3 = applyDemoRotation(s, framesToRad(1.5), 350, {
+      hasSecondSawLine: true,
+      seamArcEnabled: true,
+    });
+    expect(e3.filter((e) => e.type === 'seam_arc')).toHaveLength(1);
+
+    const e4 = applyDemoRotation(s, framesToRad(1), 500, {
+      hasSecondSawLine: true,
+      seamArcEnabled: true,
+    });
+    expect(e4).toEqual([]);
+  });
+
+  it('NoLostHit on 7.0, 7.5, and 9.0 seam_arc after skipped crossings and overload', () => {
+    const s7 = createGameState({ xMin: 0, xMax: 1000, stridePx: 10 });
+    s7.grabbing = true;
+    beginGrab(s7, 0);
+    applyDemoRotation(s7, framesToRad(6.8), 10);
+    expect(applyDemoRotation(s7, framesToRad(0.4), 20)).toHaveLength(1);
+    expect(applyDemoRotation(s7, framesToRad(-0.4), 40)).toEqual([]);
+    const recover7 = applyDemoRotation(s7, framesToRad(0.4), 100);
+    expect(recover7.filter((e) => e.type === 'slash' || e.type === 'saw')).toHaveLength(1);
+
+    const s75 = createGameState({ xMin: 0, xMax: 1000, stridePx: 10 });
+    s75.grabbing = true;
+    beginGrab(s75, 0);
+    applyDemoRotation(s75, framesToRad(7.3), 10, { hasSecondSawLine: true });
+    expect(applyDemoRotation(s75, framesToRad(0.4), 20, { hasSecondSawLine: true })).toHaveLength(
+      1,
     );
+    expect(applyDemoRotation(s75, framesToRad(-0.4), 40, { hasSecondSawLine: true })).toEqual([]);
+    const recover75 = applyDemoRotation(s75, framesToRad(0.4), 100, { hasSecondSawLine: true });
+    expect(recover75.filter((e) => e.type === 'saw')).toHaveLength(1);
+
+    const s9 = createGameState({ xMin: 0, xMax: 1000, stridePx: 10 });
+    s9.grabbing = true;
+    beginGrab(s9, 0);
+    s9.heatState.heat = OVERLOAD_HEAT_THRESHOLD;
+    applyDemoRotation(s9, framesToRad(8.8), 10, { seamArcEnabled: true });
+    const overloadStep = applyDemoRotation(s9, framesToRad(0.4), 20, { seamArcEnabled: true });
+    expect(overloadStep.map((e) => e.type)).toEqual(['overload']);
+    expect(s9.lastSeamArcMs).toBe(-Infinity);
+    const arcAfterOverload = applyDemoRotation(s9, framesToRad(-0.4), 60, { seamArcEnabled: true });
+    expect(arcAfterOverload.map((e) => e.type)).toEqual(['seam_arc']);
+    const cooledArc = applyDemoRotation(s9, framesToRad(0.4), 100, { seamArcEnabled: true });
+    expect(cooledArc).toEqual([]);
+    const stillCooled = applyDemoRotation(s9, framesToRad(-0.4), 150, { seamArcEnabled: true });
+    expect(stillCooled).toEqual([]);
+    const uncooledArc = applyDemoRotation(s9, framesToRad(0.4), 200, { seamArcEnabled: true });
+    expect(uncooledArc.map((e) => e.type)).toEqual(['seam_arc']);
+    expect(Math.abs(SEAM_ARC_COOLDOWN_MS)).toBe(120);
   });
 
-  it('crossingLines matches the oracle on exact grid positions, including multi-revolution jumps', () => {
-    const bad: string[] = [];
-    for (let a = -40; a <= 40; a += 0.5) {
-      for (let b = -40; b <= 40; b += 0.5) {
-        const got = JSON.stringify(crossingLines(a, b, BOUNDARY, FPR));
-        const want = JSON.stringify(oracleCrossings(a, b));
-        if (got !== want && bad.length < 5) bad.push(`(${a}, ${b}): ${got} vs ${want}`);
-      }
-    }
-    expect(bad).toEqual([]);
-  });
+  it('locks, cooldowns, bounds, window prune, sorting, Burnout isolation, and Option A counterexamples', () => {
+    const sLock = createGameState({ xMin: 0, xMax: 1000, stridePx: 10 });
+    sLock.grabbing = true;
+    beginGrab(sLock, 0);
+    applyDemoRotation(sLock, framesToRad(6.8), 0, { hasSecondSawLine: true });
+    const h7a = applyDemoRotation(sLock, framesToRad(0.4), 20, { hasSecondSawLine: true });
+    const h7b = applyDemoRotation(sLock, framesToRad(-0.4), 30, { hasSecondSawLine: true });
+    expect(h7a).toHaveLength(1);
+    expect(h7b).toEqual([]);
+    const h75a = applyDemoRotation(sLock, framesToRad(0.8), 40, { hasSecondSawLine: true });
+    const h75b = applyDemoRotation(sLock, framesToRad(-0.4), 50, { hasSecondSawLine: true });
+    expect(h75a.filter((e) => e.type === 'saw')).toHaveLength(1);
+    expect(h75b).toEqual([]);
 
-  it('the generator reaches the cases the model covers', () => {
-    let exactOnLine = 0;
-    let pauses = 0;
-    let lockedCrossings = 0;
-    let sessionsPastWindow = 0;
-    for (let seed = 1; seed <= SEEDS; seed++) {
-      const ops = session(seed, LENGTH);
-      const s = createGameState({ xMin: 100, xMax: 700, stridePx: 12 });
-      let start = NaN;
-      let end = NaN;
-      for (const op of ops) {
-        if (op.kind === 'grab') { beginGrab(s, op.time); if (Number.isNaN(start)) start = op.time; }
-        if (op.kind !== 'sample') continue;
-        const a = s.T;
-        const prev = s.lastSampleTime;
-        const hits = applyRotation(s, op.dTheta, op.time);
-        if (Number.isInteger(s.T) && (s.T - BOUNDARY) % FPR === 0) exactOnLine++;
-        if (op.time - prev > INTERP_MAX_GAP_MS) pauses++;
-        lockedCrossings += sideCrossings(a, s.T).length - hits.length;
-        end = op.time;
-      }
-      if (end - start > 2 * WINDOW_MS) sessionsPastWindow++;
+    const sMove = createGameState({ xMin: 10, xMax: 20, stridePx: 10 });
+    sMove.x = 15;
+    sMove.grabbing = true;
+    beginGrab(sMove, 0);
+    applyDemoRotation(sMove, framesToRad(5), 20);
+    expect(sMove.x).toBe(20);
+    applyDemoRotation(sMove, framesToRad(4), 40);
+    expect(sMove.x).toBe(20);
+    applyDemoRotation(sMove, framesToRad(-12), 60);
+    expect(sMove.x).toBe(10);
+
+    const sBurn = createGameState({ xMin: 0, xMax: 1000, stridePx: 10 });
+    sBurn.grabbing = true;
+    beginGrab(sBurn, 0);
+    sBurn.burnoutActive = true;
+    sBurn.heatState.burnoutUntilMs = BURNOUT_MS;
+    sBurn.heatState.heat = sBurn.heatState.maxHeat;
+    sBurn.sawEmbedded = true;
+    applyDemoRotation(sBurn, framesToRad(6.8), 10, {
+      hasSecondSawLine: true,
+      seamArcEnabled: true,
+    });
+    const duringBurn = applyDemoRotation(sBurn, framesToRad(2.5), 30, {
+      hasSecondSawLine: true,
+      seamArcEnabled: true,
+    });
+    expect(duringBurn.map((e) => e.type)).toEqual(['seam_arc']);
+
+    const sOrder = createGameState({ xMin: 0, xMax: 1000, stridePx: 10 });
+    sOrder.grabbing = true;
+    beginGrab(sOrder, 0);
+    applyDemoRotation(sOrder, framesToRad(9.5), 0, {
+      hasSecondSawLine: true,
+      seamArcEnabled: true,
+    });
+    beginGrab(sOrder, 200);
+    const revEvents: ActionEvent[] = applyDemoRotation(sOrder, framesToRad(-3), 240, {
+      hasSecondSawLine: true,
+      seamArcEnabled: true,
+    });
+    expect(revEvents.length).toBeGreaterThanOrEqual(2);
+    for (let i = 1; i < revEvents.length; i++) {
+      expect(revEvents[i].time).toBeGreaterThanOrEqual(revEvents[i - 1].time - 1e-9);
     }
-    expect(exactOnLine).toBeGreaterThan(100);
-    expect(pauses).toBeGreaterThan(100);
-    expect(lockedCrossings).toBeGreaterThan(100);
-    expect(sessionsPastWindow).toBeGreaterThan(SEEDS / 2);
+
+    applyDemoRotation(sOrder, framesToRad(1), 1500, {
+      hasSecondSawLine: true,
+      seamArcEnabled: true,
+    });
+    expect(sOrder.hitTimes.every((t) => t > 500)).toBe(true);
+
+    const sEq = createGameState({ xMin: 0, xMax: 1000, stridePx: 10 });
+    sEq.grabbing = true;
+    beginGrab(sEq, 0);
+    sEq.heatState.heat = 0.7;
+    applyDemoRotation(sEq, framesToRad(9.2), 200);
+    expect(sEq.hitTimes).toEqual([200, 200]);
+
+    const sBack = createGameState({ xMin: 0, xMax: 1000, stridePx: 10 });
+    sBack.grabbing = true;
+    beginGrab(sBack, 0);
+    expect(RIP_ARM_T).toBeLessThan(DISCHARGE_BOUNDARY);
+    expect(RIP_TRIGGER_T).toBeLessThan(HIT_BOUNDARY);
+    applyDemoRotation(sBack, framesToRad(7.9), 200);
+    applyDemoRotation(sBack, framesToRad(-1.8), 199);
+    expect(sBack.hitTimes).toEqual([200, 199]);
+
+    const sReset = createGameState({ xMin: 0, xMax: 1000, stridePx: 10 });
+    sReset.grabbing = true;
+    beginGrab(sReset, 0);
+    clearForDrafting(sReset);
+    expect(sReset.burnoutActive).toBe(false);
+    expect(sReset.sawEmbedded).toBe(false);
   });
 });

@@ -1,0 +1,11 @@
+diff --git a/src/core/game-state.ts b/src/core/game-state.ts
+--- a/src/core/game-state.ts
++++ b/src/core/game-state.ts
+@@ -449,7 +449,6 @@
+     }
+   }
+ 
+-  events.sort((x, y) => x.time - y.time);
+   for (let i = 0; i < events.length; i++) {
+     const ev = events[i];
+     if (ev.type === 'burnout') continue;

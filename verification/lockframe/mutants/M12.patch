@@ -1,0 +1,13 @@
+diff --git a/src/core/game-state.ts b/src/core/game-state.ts
+--- a/src/core/game-state.ts
++++ b/src/core/game-state.ts
+@@ -434,8 +434,7 @@
+       });
+     } else if (
+       modifiers?.seamArcEnabled &&
+-      !discharged &&
+-      tc - s.lastSeamArcMs >= SEAM_ARC_COOLDOWN_MS - LOCK_EPS_MS
++      !discharged
+     ) {
+       s.lastSeamArcMs = tc;
+       events.push({

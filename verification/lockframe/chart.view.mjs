@@ -1,31 +1,58 @@
 const LOCK_MS = 2;
+const SEAM_ARC_MS = 2;
 const NEG = -1000000;
 
-export const title = "Necro-Jockey 锁帧规则 搓盘 越线 命中";
+export const title = 'Necro-Jockey 锁帧与判定状态图（applyDemoRotation / stepDemoRotation）';
 
-const zombie = (v) =>
-  v.frameIndex <= 5 ? "行走段（第 0–5 帧）" : v.frameIndex === 6 ? "举锯，判定线前（第 6 帧）" : "劈下，判定线后（第 7–11 帧）";
-const cooling = (v) =>
-  v.lastSampleTime > NEG && v.lastHitTime > NEG && v.lastSampleTime - v.lastHitTime < LOCK_MS;
+const isCooling7 = (v) =>
+  v.lastDemoSampleTime > NEG &&
+  v.lastBoundary7LockMs > NEG &&
+  v.lastDemoSampleTime - v.lastBoundary7LockMs < LOCK_MS;
 
-export const state = (v) =>
-  v.grabbing
-    ? ["手按在唱片上", zombie(v), cooling(v) ? "刚出刀，冷却中（< 50ms）" : "可以出刀"]
-    : ["手没碰唱片"];
+const isCooling75 = (v) =>
+  v.lastDemoSampleTime > NEG &&
+  v.lastBoundary75LockMs > NEG &&
+  v.lastDemoSampleTime - v.lastBoundary75LockMs < LOCK_MS;
 
-const len = (seq) => Object.keys(seq ?? {}).length;
-const crossed = (from, to) =>
-  Object.keys(to.net ?? {}).some((k) => to.net[k] !== from.net[k]);
+const isCoolingArc = (v) =>
+  v.lastDemoSampleTime > NEG &&
+  v.lastSeamArcMs > NEG &&
+  v.lastDemoSampleTime - v.lastSeamArcMs < SEAM_ARC_MS;
 
-export const step = (action, from, to) => {
-  if (action === "BeginGrab") return "你按住唱片";
-  if (action === "Release") return "你松手";
-  if (action === "SetBounds") return null;
-  const hit = to.lastHitTc !== from.lastHitTc;
-  const pause = to.lastSampleTime - from.lastSampleTime > 3;
-  const reverse = to.theta < from.theta;
-  const when = pause ? " [停顿超过 100ms 后]" : "";
-  if (hit) return (reverse ? "你反搓越过判定线 → 暴击" : "你正搓越过判定线 → 普通命中") + when;
-  if (crossed(from, to)) return "你越过判定线，但还在冷却 → 不算" + when;
-  return reverse ? "你往回搓" : "你往前搓";
-};
+export function stateGroup(v) {
+  if (v.burnoutActive) {
+    return {
+      id: 'burnout',
+      label: '过热烧毁锁定（阻塞 7.0/7.5 与 Rip，保留 9.0 电弧）',
+      order: 6,
+    };
+  }
+
+  if (v.frameIndex <= 4) {
+    return { id: 'walk', label: '绿区行走段（0–4 帧）', order: 0 };
+  }
+  if (v.frameIndex <= 6) {
+    return { id: 'parry', label: '蓝区弹反姿态（5–6 帧）', order: 1 };
+  }
+  if (v.frameIndex <= 8) {
+    if (isCooling7(v) || isCooling75(v)) {
+      return { id: 'red_cool', label: '红区（7.0 / 7.5 50ms 锁帧冷却中）', order: 3 };
+    }
+    return { id: 'red_ready', label: '红区（7.0 / 7.5 判定就绪，>=7.8 嵌锯）', order: 2 };
+  }
+
+  return isCoolingArc(v)
+    ? { id: 'disch_cool', label: '紫区卸力段（9–11 帧，120ms 电弧冷却中）', order: 5 }
+    : { id: 'disch_ready', label: '紫区卸力段（9–11 帧，9.0 过载/电弧就绪）', order: 4 };
+}
+
+export function edgeText(fromId, toId) {
+  if (toId === 'burnout') return '红区积热满槽 -> Burnout';
+  if (fromId === 'burnout') return '烧毁期满恢复';
+  if (toId === 'red_cool') return '越过 7.0/7.5 进入 50ms 锁帧';
+  if (fromId === 'red_cool' && toId === 'red_ready') return '50ms 锁帧期满';
+  if (fromId === 'red_cool' && toId === 'parry') return '回转入蓝区（可触发 Rip）';
+  if (toId === 'disch_cool') return '越过 9.0 触发交界电弧';
+  if (fromId === 'disch_ready' && toId === 'parry') return '回转穿越红区（未冷却/反拉）';
+  return '搓盘旋转';
+}

@@ -1,0 +1,13 @@
+diff --git a/src/core/game-state.ts b/src/core/game-state.ts
+--- a/src/core/game-state.ts
++++ b/src/core/game-state.ts
+@@ -424,6 +424,9 @@
+     ) {
+       s.heatState.heat = 0;
+       discharged = true;
++      if (modifiers?.seamArcEnabled) {
++        s.lastSeamArcMs = tc;
++      }
+       events.push({
+         type: 'overload',
+         time: tc,

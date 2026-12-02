@@ -1,12 +1,19 @@
 diff --git a/src/core/game-state.ts b/src/core/game-state.ts
-index af7d51a..3e512fa 100644
 --- a/src/core/game-state.ts
 +++ b/src/core/game-state.ts
-@@ -114,7 +114,6 @@ export function applyRotation(
-     }
-     const crit = dir === -1;
-     const damage = base * (crit ? reverseMult : forwardMult);
--    s.lastHitTime = tc;
-     if (crit) {
-       s.hitsCrit += 1;
-     } else {
+@@ -366,7 +366,6 @@
+         const isSlash =
+           !Number.isFinite(s.lastRedHitMs) ||
+           tc - s.lastRedHitMs >= SLASH_COOLDOWN_MS;
+-        s.lastBoundary7LockMs = tc;
+         s.lastRedHitMs = tc;
+         events.push({
+           type: isSlash ? 'slash' : 'saw',
+@@ -380,7 +379,6 @@
+         if (wasSawEmbeddedOnEntry || ripTriggered) {
+           continue;
+         }
+-        s.lastBoundary7LockMs = tc;
+         s.lastRedHitMs = tc;
+         events.push({
+           type: 'saw',

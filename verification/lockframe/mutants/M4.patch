@@ -1,13 +1,12 @@
 diff --git a/src/core/game-state.ts b/src/core/game-state.ts
-index af7d51a..387c662 100644
 --- a/src/core/game-state.ts
 +++ b/src/core/game-state.ts
-@@ -91,7 +91,7 @@ export function applyRotation(
+@@ -266,7 +266,7 @@
    s.frameIndex = frameIndexOf(b, fpr);
+   const dT = b - a;
  
-   s.x = clamp(
--    s.x + walkOverlap(a, b, WALK_FRAMES, fpr) * s.stridePx,
-+    s.x + (b - a) * s.stridePx,
-     s.xMin,
-     s.xMax,
-   );
+-  const overlap = walkOverlap(a, b, DEMO_MOVE_FRAMES, fpr);
++  const overlap = dT;
+   if (overlap !== 0) {
+     const mult =
+       overlap > 0

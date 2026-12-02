@@ -96,6 +96,10 @@ if [ "$LIST" = 1 ]; then
     echo "verification/lockframe/moves.cfg"
     if [ "$QUICK" != 1 ]; then
       echo "verification/lockframe/hits.cfg"
+      echo "verification/lockframe/saw75.cfg"
+      echo "verification/lockframe/seam_arc.cfg"
+      echo "verification/lockframe/window.cfg"
+      echo "verification/lockframe/nondec.cfg"
     fi
     for cfg in "$LF"/mutants/M*.cfg; do
       [ -e "$cfg" ] || continue
@@ -173,11 +177,24 @@ tlc_in() {
 if run_lockframe; then
   mkdir -p "$LF/out"
   echo "== lockframe: TLC baseline (every formal property must hold)"
-  for cfg in moves.cfg hits.cfg; do
-    if [ "$cfg" = hits.cfg ] && [ "$QUICK" = 1 ]; then echo "skip  hits.cfg (--quick)"; continue; fi
+  for cfg in moves.cfg hits.cfg saw75.cfg seam_arc.cfg window.cfg nondec.cfg; do
+    if [ "$cfg" != moves.cfg ] && [ "$QUICK" = 1 ]; then echo "skip  $cfg (--quick)"; continue; fi
     r="$(tlc_in "$LF" LockFrame.tla "$LF/out" "$cfg" auto)"
     if [ "$r" = pass ]; then pass "lockframe/$cfg"; else fail "lockframe/$cfg -> $r (see verification/lockframe/out/)"; fi
   done
+
+  echo "== lockframe: state chart (regenerated from the model, must match the committed files)"
+  LF_CHART_OUT="$LF/out/chart"
+  mkdir -p "$LF_CHART_OUT"
+  if node "$LF/chart.mjs" --java "$JAVA_BIN" --jar "$JAR" --out "$LF_CHART_OUT/chart.mmd" --report "$LF_CHART_OUT/chart-report.md" >"$LF_CHART_OUT/chart.log" 2>&1; then
+    if cmp -s "$LF_CHART_OUT/chart.mmd" "$LF/chart.mmd" && cmp -s "$LF_CHART_OUT/chart-report.md" "$LF/chart-report.md"; then
+      pass "lockframe/chart.mmd and chart-report.md match the model"
+    else
+      fail "lockframe/chart.mmd or chart-report.md is stale; run 'node verification/lockframe/chart.mjs' and commit (compare with $LF_CHART_OUT/)"
+    fi
+  else
+    fail "lockframe/chart.mjs failed (see $LF_CHART_OUT/chart.log)"
+  fi
 
   echo "== lockframe: TLC mutants (each must break its property)"
   for cfg in "$LF"/mutants/M*.cfg; do
