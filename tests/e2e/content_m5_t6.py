@@ -232,10 +232,33 @@ def fast_clear_wave(session: TestSession, max_loops: int = 90) -> dict[str, Any]
             continue
         if enemy["phase"] == "windup_aoe" and enemy.get("aoeZone") is not None:
             aoe = enemy["aoeZone"]
-            if abs(snap["zombie"]["x"] - aoe["centerX"]) <= aoe["halfWidth"] + 6.0:
-                drv = fast_scrub_to_T(session, 4.8, direction="shortest", keep_grabbed=True, step_ms=32)
-                drv.drag_frames(-4.6, step_ms=32, keep_grabbed=False)
-                fast_advance(session, 200)
+            if abs(snap["zombie"]["x"] - aoe["centerX"]) <= aoe["halfWidth"] + 8.0:
+                drv = FastPointer(session, snap)
+                try:
+                    for _ in range(4):
+                        cur = session.snapshot()
+                        en = cur.get("enemy")
+                        if cur["runPhase"] != "playing" or not en or en["phase"] != "windup_aoe":
+                            break
+                        az = en.get("aoeZone")
+                        if (
+                            not az
+                            or abs(cur["zombie"]["x"] - az["centerX"]) > az["halfWidth"] + 8.0
+                            or cur["zombie"]["x"] <= cur["xMin"] + 1.5
+                        ):
+                            break
+                        cur_t = cur["T"] % 12.0
+                        if cur_t < 0.2 or cur_t > 4.8:
+                            fast_scrub_to_T(session, 4.8, direction="shortest", keep_grabbed=True, step_ms=24, ptr=drv)
+                            cur_t = session.snapshot()["T"] % 12.0
+                        drv.drag_frames(0.2 - cur_t, step_ms=24, keep_grabbed=True)
+                finally:
+                    drv.up()
+                cur = session.snapshot()
+                en = cur.get("enemy")
+                if cur["runPhase"] == "playing" and en and en["phase"] == "windup_aoe":
+                    rem = max(0, int(round(en["phaseDurationMs"] - en["phaseElapsedMs"])))
+                    fast_advance(session, rem + 40)
                 continue
         if snap["burnoutRemainingMs"] > 0:
             drv = fast_scrub_to_T(session, 10.0, direction="shortest", keep_grabbed=True, step_ms=32)
@@ -258,14 +281,19 @@ def fast_clear_wave(session: TestSession, max_loops: int = 90) -> dict[str, Any]
             drv.drag_frames(0.55, step_ms=40, keep_grabbed=False)
             continue
         drv = fast_scrub_to_T(session, 5.95, direction="shortest", keep_grabbed=True, step_ms=32)
-        for _ in range(4):
-            drv.drag_frames(2.25, step_ms=40, keep_grabbed=True)
-            drv.drag_frames(-2.25, step_ms=40, keep_grabbed=True)
+        for _ in range(2):
+            drv.drag_frames(2.25, step_ms=32, keep_grabbed=True)
+            drv.drag_frames(-2.25, step_ms=32, keep_grabbed=True)
             cur = session.snapshot()
-            if cur["runPhase"] != "playing" or cur["burnoutRemainingMs"] > 0:
+            en = cur.get("enemy")
+            if (
+                cur["runPhase"] != "playing"
+                or cur["burnoutRemainingMs"] > 0
+                or (en and en["phase"] in ("windup_melee", "windup_aoe"))
+            ):
                 break
             if cur["heat"] >= 0.76 and cur["heat"] < cur["maxHeat"]:
-                drv.drag_frames(3.3, step_ms=40, keep_grabbed=True)
+                drv.drag_frames(3.3, step_ms=32, keep_grabbed=True)
                 break
         drv.up()
     return session.snapshot()

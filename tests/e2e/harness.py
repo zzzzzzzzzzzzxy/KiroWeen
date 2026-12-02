@@ -238,6 +238,18 @@ class TestSession:
         else:
             self.page.wait_for_timeout(ms)
 
+    def fast_advance(self, ms: float) -> None:
+        rem = int(round(ms))
+        if rem <= 0:
+            return
+        if not self.use_clock:
+            self.step(rem)
+            return
+        while rem > 0:
+            chunk = min(48, rem)
+            self.page.clock.fast_forward(chunk)
+            rem -= chunk
+
     def tick_frames(self, frames: int = 1, frame_ms: int = 16) -> None:
         total = frames * frame_ms
         self.step(total)
@@ -512,6 +524,12 @@ class BrowserHarness:
                     )
 
         return session
+
+    def abandon(self) -> None:
+        self._browser = None
+        self._pw = None
+        if self.server is not None:
+            self.server.stop()
 
     def shutdown(self) -> None:
         if self._browser is not None:

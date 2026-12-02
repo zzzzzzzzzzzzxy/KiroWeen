@@ -1,0 +1,282 @@
+{
+  "status": "passed",
+  "startedAt": "2026-12-02T06:56:29.729115+00:00",
+  "durationSec": 666.99,
+  "timeouts": {
+    "stepSec": 60,
+    "scriptSec": 300,
+    "totalSec": 900
+  },
+  "viewports": [
+    "desktop",
+    "mobile"
+  ],
+  "flows": [
+    {
+      "name": "main_flow",
+      "viewport": "desktop",
+      "status": "passed",
+      "durationSec": 14.52,
+      "error": null,
+      "screenshots": [
+        "main-draft1-desktop.png",
+        "main-boss-desktop.png",
+        "main-victory-desktop.png",
+        "main-restarted-desktop.png"
+      ],
+      "details": {
+        "pickedSplices": [
+          "double_edge_saw",
+          "superconduct_oil"
+        ],
+        "stats": {
+          "elapsedActiveMs": 11425,
+          "maxStreak": 71,
+          "parries": 3,
+          "rips": 18,
+          "overloads": 3,
+          "creditShown": true,
+          "restartUnlocked": true
+        },
+        "creditShown": true,
+        "secondRunElapsedMs": 1120
+      }
+    },
+    {
+      "name": "defeat",
+      "viewport": "desktop",
+      "status": "passed",
+      "durationSec": 19.85,
+      "error": null,
+      "screenshots": [
+        "defeat-desktop.png"
+      ],
+      "details": {
+        "wave": 1,
+        "zombieHp": 0,
+        "elapsedActiveMs": 31987,
+        "creditShown": true
+      }
+    },
+    {
+      "name": "mute_all",
+      "viewport": "desktop",
+      "status": "passed",
+      "durationSec": 5.3,
+      "error": null,
+      "screenshots": [
+        "mute-muted-desktop.png",
+        "mute-unmuted-desktop.png"
+      ],
+      "details": {
+        "unmutedPeakMaxDbfs": -3.904,
+        "mutedAllSilent": true,
+        "resumedPeakMaxDbfs": -1.241
+      }
+    },
+    {
+      "name": "burnout_recovery",
+      "viewport": "desktop",
+      "status": "passed",
+      "durationSec": 3.21,
+      "error": null,
+      "screenshots": [
+        "burnout-active-desktop.png",
+        "burnout-recovered-desktop.png"
+      ],
+      "details": {
+        "smokeParticlesDuringBurnout": 13,
+        "movedDuringBurnoutPx": 75.07,
+        "recoveredSlashDamage": 12
+      }
+    },
+    {
+      "name": "title_and_tutorial_skip",
+      "viewport": "desktop",
+      "status": "passed",
+      "durationSec": 1.28,
+      "error": null,
+      "screenshots": [
+        "title-desktop.png",
+        "tutorial-active-desktop.png",
+        "tutorial-skipped-desktop.png"
+      ],
+      "details": {
+        "titleFrozen": true,
+        "initialTutorialStep": "scratch",
+        "tutorialSkipped": true,
+        "elapsedAfterSkipMs": 543
+      }
+    },
+    {
+      "name": "main_flow",
+      "viewport": "mobile",
+      "status": "passed",
+      "durationSec": 22.15,
+      "error": null,
+      "screenshots": [
+        "main-draft1-mobile.png",
+        "main-boss-mobile.png",
+        "main-victory-mobile.png",
+        "main-restarted-mobile.png"
+      ],
+      "details": {
+        "pickedSplices": [
+          "double_edge_saw",
+          "superconduct_oil"
+        ],
+        "stats": {
+          "elapsedActiveMs": 14104,
+          "maxStreak": 59,
+          "parries": 3,
+          "rips": 15,
+          "overloads": 2,
+          "creditShown": true,
+          "restartUnlocked": true
+        },
+        "creditShown": true,
+        "secondRunElapsedMs": 1150
+      }
+    },
+    {
+      "name": "defeat",
+      "viewport": "mobile",
+      "status": "passed",
+      "durationSec": 26.14,
+      "error": null,
+      "screenshots": [
+        "defeat-mobile.png"
+      ],
+      "details": {
+        "wave": 1,
+        "zombieHp": 0,
+        "elapsedActiveMs": 30889,
+        "creditShown": true
+      }
+    },
+    {
+      "name": "mute_all",
+      "viewport": "mobile",
+      "status": "passed",
+      "durationSec": 8.58,
+      "error": null,
+      "screenshots": [
+        "mute-muted-mobile.png",
+        "mute-unmuted-mobile.png"
+      ],
+      "details": {
+        "unmutedPeakMaxDbfs": -3.904,
+        "mutedAllSilent": true,
+        "resumedPeakMaxDbfs": -1.226
+      }
+    },
+    {
+      "name": "burnout_recovery",
+      "viewport": "mobile",
+      "status": "passed",
+      "durationSec": 6.05,
+      "error": null,
+      "screenshots": [
+        "burnout-active-mobile.png",
+        "burnout-recovered-mobile.png"
+      ],
+      "details": {
+        "smokeParticlesDuringBurnout": 14,
+        "movedDuringBurnoutPx": 20.59,
+        "recoveredSlashDamage": 12
+      }
+    },
+    {
+      "name": "title_and_tutorial_skip",
+      "viewport": "mobile",
+      "status": "passed",
+      "durationSec": 2.25,
+      "error": null,
+      "screenshots": [
+        "title-mobile.png",
+        "tutorial-active-mobile.png",
+        "tutorial-skipped-mobile.png"
+      ],
+      "details": {
+        "titleFrozen": true,
+        "initialTutorialStep": "scratch",
+        "tutorialSkipped": true,
+        "elapsedAfterSkipMs": 631
+      }
+    }
+  ],
+  "scripts": [
+    {
+      "name": "screenshots_m3_t3",
+      "module": "tests.e2e.screenshots_m3_t3",
+      "status": "passed",
+      "durationSec": 67.98,
+      "returncode": 0,
+      "error": null
+    },
+    {
+      "name": "sfx_m4_t4",
+      "module": "tests.e2e.sfx_m4_t4",
+      "status": "passed",
+      "durationSec": 31.56,
+      "returncode": 0,
+      "error": null
+    },
+    {
+      "name": "vfx_m4_t5",
+      "module": "tests.e2e.vfx_m4_t5",
+      "status": "passed",
+      "durationSec": 124.26,
+      "returncode": 0,
+      "error": null
+    },
+    {
+      "name": "restart_m4_t6",
+      "module": "tests.e2e.restart_m4_t6",
+      "status": "passed",
+      "durationSec": 94.64,
+      "returncode": 0,
+      "error": null
+    },
+    {
+      "name": "clip_m5_t3",
+      "module": "tests.e2e.clip_m5_t3",
+      "status": "passed",
+      "durationSec": 16.8,
+      "returncode": 0,
+      "error": null
+    },
+    {
+      "name": "model_m5_t4",
+      "module": "tests.e2e.model_m5_t4",
+      "status": "passed",
+      "durationSec": 54.8,
+      "returncode": 0,
+      "error": null
+    },
+    {
+      "name": "backdrop_m5_t5",
+      "module": "tests.e2e.backdrop_m5_t5",
+      "status": "passed",
+      "durationSec": 54.34,
+      "returncode": 0,
+      "error": null
+    },
+    {
+      "name": "content_m5_t6",
+      "module": "tests.e2e.content_m5_t6",
+      "status": "passed",
+      "durationSec": 112.46,
+      "returncode": 0,
+      "error": null
+    }
+  ],
+  "counts": {
+    "flowsTotal": 10,
+    "flowsPassed": 10,
+    "flowsFailed": 0,
+    "scriptsTotal": 8,
+    "scriptsPassed": 8,
+    "scriptsFailed": 0
+  }
+}

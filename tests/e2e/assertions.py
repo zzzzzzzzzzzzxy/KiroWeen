@@ -199,3 +199,65 @@ def assert_colors_distinct(colors: list[tuple[int, int, int, int]], min_dist: fl
                 raise AssertionError(
                     f"{label}[{i}]={colors[i]} and {label}[{j}]={colors[j]} not distinct (dist={d:.1f} < {min_dist})"
                 )
+
+
+def assert_title_clean(session: TestSession, snap: dict[str, Any] | None = None) -> None:
+    if snap is None:
+        snap = session.snapshot()
+    assert_layout_clean(session, snap)
+    vp = snap["viewport"]
+    w = float(vp["w"])
+    bf_h = float(vp["bfH"])
+    ui = snap["uiRects"]
+    title_rect = ui.get("title")
+    if title_rect is None:
+        raise AssertionError("Expected uiRects.title to be non-null on title screen")
+    assert_rect_valid("uiRects.title", title_rect, w, bf_h)
+    for key in ("muteBtn", "hudWave", "hudHp"):
+        if ui.get(key) and rects_intersect(title_rect, ui[key]):
+            raise AssertionError(f"uiRects.title overlaps {key}: {title_rect} vs {ui[key]}")
+    for idx, br in enumerate(ui.get("hudSplices") or []):
+        if rects_intersect(title_rect, br):
+            raise AssertionError(f"uiRects.title overlaps hudSplices[{idx}]: {title_rect} vs {br}")
+
+
+def assert_tutorial_clean(session: TestSession, snap: dict[str, Any] | None = None) -> None:
+    if snap is None:
+        snap = session.snapshot()
+    assert_layout_clean(session, snap)
+    vp = snap["viewport"]
+    w = float(vp["w"])
+    bf_h = float(vp["bfH"])
+    th = snap.get("tutorialHint")
+    if not th or not th.get("visible") or th.get("rect") is None or th.get("skipRect") is None:
+        raise AssertionError(f"Expected visible tutorialHint, got {th}")
+    rect = th["rect"]
+    skip_rect = th["skipRect"]
+    assert_rect_valid("tutorialHint.rect", rect, w, bf_h)
+    assert_rect_valid(
+        "tutorialHint.skipRect",
+        skip_rect,
+        rect["x"] + rect["w"],
+        rect["y"] + rect["h"],
+        min_y=rect["y"],
+    )
+    ui = snap["uiRects"]
+    for key in ("muteBtn", "hudWave", "hudHp"):
+        if ui.get(key) and rects_intersect(rect, ui[key]):
+            raise AssertionError(f"tutorialHint overlaps {key}: {rect} vs {ui[key]}")
+    if ui.get("nameplate") and rects_intersect(rect, ui["nameplate"]):
+        raise AssertionError(f"tutorialHint overlaps nameplate: {rect} vs {ui['nameplate']}")
+    wb = snap.get("waveBanner")
+    if wb and wb.get("visible") and wb.get("rect") and rects_intersect(rect, wb["rect"]):
+        raise AssertionError(f"tutorialHint overlaps waveBanner: {rect} vs {wb['rect']}")
+
+
+def assert_main_stats_complete(snap: dict[str, Any], label: str = "main_flow") -> dict[str, Any]:
+    stats = snap.get("stats") or {}
+    required_gt_zero = ("elapsedActiveMs", "maxStreak", "parries", "rips", "overloads")
+    missing = [k for k in required_gt_zero if not (float(stats.get(k) or 0) > 0)]
+    if missing:
+        raise AssertionError(f"{label}: expected stats {required_gt_zero} > 0, failed {missing} in {stats}")
+    if stats.get("creditShown") is not True:
+        raise AssertionError(f"{label}: expected creditShown=true, got {stats}")
+    return dict(stats)

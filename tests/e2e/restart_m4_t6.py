@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import signal
 import sys
 import time
 from pathlib import Path
 from typing import Any, Iterator
 
-from .actions import PointerDriver, clear_current_wave, pick_draft_card, start_run, wheel_scratch
+from .actions import PointerDriver, clear_current_wave, fast_advance, pick_draft_card, start_run, wheel_scratch
 from .assertions import assert_layout_clean
 from .harness import REPO_ROOT, TestSession, get_harness
 
@@ -16,10 +17,11 @@ STEP_LIMIT_S = 60
 TOTAL_LIMIT_S = 300
 UNLOCK_WAIT_MS = 1050
 DEFEAT_SIM_LIMIT_MS = 90000
-DEFEAT_STEP_MS = 1000
+DEFEAT_STEP_MS = 200
 SHOT_QUERY = "?debug=1&hud=0"
 
 _started = time.monotonic()
+_timed_out = False
 
 
 class StepTimeout(Exception):
@@ -27,7 +29,15 @@ class StepTimeout(Exception):
 
 
 def _on_alarm(signum: int, frame: Any) -> None:
+    global _timed_out
+    _timed_out = True
     raise StepTimeout("step exceeded its time limit")
+
+
+def _safe_close_session(session: TestSession) -> None:
+    if _timed_out:
+        return
+    session.close()
 
 
 @contextlib.contextmanager
@@ -76,7 +86,7 @@ def play_until_end(session: TestSession) -> dict[str, Any]:
         if snap["runPhase"] == "drafting":
             pick_draft_card(session, index=0)
             continue
-        session.step(DEFEAT_STEP_MS)
+        fast_advance(session, DEFEAT_STEP_MS)
         waited += DEFEAT_STEP_MS
     raise AssertionError(f"no victory or defeat within {DEFEAT_SIM_LIMIT_MS} ms of idle play")
 
@@ -220,7 +230,7 @@ def run_viewport(viewport: str, outdir: Path) -> dict[str, Any]:
         session.verify_clean()
         return result
     finally:
-        session.close()
+        _safe_close_session(session)
 
 
 def main() -> int:
@@ -228,6 +238,7 @@ def main() -> int:
     outdir.mkdir(parents=True, exist_ok=True)
     report: list[dict[str, Any]] = []
     problems: list[str] = []
+    harness = get_harness()
     try:
         for viewport in ("desktop", "mobile"):
             res = run_viewport(viewport, outdir)
@@ -235,9 +246,13 @@ def main() -> int:
             problems.extend(res["problems"])
     except StepTimeout as exc:
         print(f"FAIL timeout: {exc}", flush=True)
-        return 2
+        harness.abandon()
+        sys.stdout.flush()
+        os._exit(2)
     finally:
-        get_harness().shutdown()
+        signal.alarm(0)
+        if not _timed_out:
+            harness.shutdown()
     text = json.dumps(report, ensure_ascii=False, indent=2)
     (outdir / "restart-sequence.json").write_text(text + "\n", encoding="utf-8")
     print(text)
