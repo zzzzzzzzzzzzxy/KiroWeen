@@ -36,14 +36,7 @@ import {
   SLASH_COOLDOWN_MS,
   WALK_FRAMES,
 } from '../config';
-import { BONE_SAW_SECTOR } from '../record/sector';
 import { crossingLines, frameIndexOf, thetaToT, walkOverlap } from './timeline';
-
-export interface HitEvent {
-  crit: boolean;
-  damage: number;
-  time: number;
-}
 
 export interface HeatState {
   heat: number;
@@ -83,11 +76,9 @@ export interface GameState {
   xMin: number;
   xMax: number;
   stridePx: number;
-  lastHitTime: number;
   hitsNormal: number;
   hitsCrit: number;
   hitTimes: number[];
-  lastSampleTime: number;
   grabbing: boolean;
 
   omega: number;
@@ -146,11 +137,9 @@ export function createGameState(bounds: {
     xMin: bounds.xMin,
     xMax: bounds.xMax,
     stridePx: bounds.stridePx,
-    lastHitTime: -Infinity,
     hitsNormal: 0,
     hitsCrit: 0,
     hitTimes: [],
-    lastSampleTime: NaN,
     grabbing: false,
 
     omega: 0,
@@ -173,7 +162,6 @@ export function createGameState(bounds: {
 }
 
 export function beginGrab(s: GameState, time: number): void {
-  s.lastSampleTime = time;
   s.lastDemoSampleTime = time;
   s.lastRotationTimeMs = time;
   s.omega = 0;
@@ -223,59 +211,6 @@ function pruneHitTimes(s: GameState, nowMs: number): void {
     }
   }
   s.hitTimes.length = writeIdx;
-}
-
-export function applyRotation(
-  s: GameState,
-  dTheta: number,
-  time: number,
-): HitEvent[] {
-  const fpr = BONE_SAW_SECTOR.framesPerRevolution;
-  const hitbox = BONE_SAW_SECTOR.keyframeHitboxes[0];
-  const { base, forwardMult, reverseMult } = BONE_SAW_SECTOR.damage;
-
-  const a = s.T;
-  s.theta += dTheta;
-  const b = (s.T = thetaToT(s.theta, fpr));
-  s.frameIndex = frameIndexOf(b, fpr);
-
-  s.x = clamp(
-    s.x + walkOverlap(a, b, WALK_FRAMES, fpr) * s.stridePx,
-    s.xMin,
-    s.xMax,
-  );
-
-  const hits: HitEvent[] = [];
-  const dt = time - s.lastSampleTime;
-  const canInterp =
-    Number.isFinite(s.lastSampleTime) &&
-    dt > 0 &&
-    dt <= INTERP_MAX_GAP_MS &&
-    b !== a;
-  const dT = b - a;
-
-  for (const { dir, line } of crossingLines(a, b, hitbox.boundary, fpr)) {
-    const tc = canInterp
-      ? s.lastSampleTime + ((line - a) / dT) * dt
-      : time;
-    if (tc - s.lastHitTime < hitbox.lockMs - LOCK_EPS_MS) {
-      continue;
-    }
-    const crit = dir === -1;
-    const damage = base * (crit ? reverseMult : forwardMult);
-    s.lastHitTime = tc;
-    if (crit) {
-      s.hitsCrit += 1;
-    } else {
-      s.hitsNormal += 1;
-    }
-    s.hitTimes.push(tc);
-    hits.push({ crit, damage, time: tc });
-  }
-  s.lastSampleTime = time;
-  pruneHitTimes(s, time);
-
-  return hits;
 }
 
 export function hitsPerSecond(s: GameState, now: number): number {

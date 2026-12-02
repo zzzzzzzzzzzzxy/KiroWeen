@@ -100,4 +100,4 @@
     3. 原突变体 `M7`（忘写 `s.lastBoundary7LockMs = tc`）改为直接断言违反 `MinHitGap`。
   - **B（修改 `applyDemoRotation` 产品代码以保持 `HitTimesOrdered`）**：
     若要求 `s.hitTimes` 全局严格递增，需修改 `src/core/game-state.ts`（如 `hitTimes` 仅记录 `7.0`、或对同/倒退时间戳去重/夹紧），但这会改动 `hitsPerSec` 统计口径且违背 G-50 / `ops#47` 不改 `applyDemoRotation` 行为的约定。
-- 状态：待用户裁定（2026-12-02 M5-T2，已在 `ops#47` 标 `needs-user` 并在 `ops#45` 广播，未改 `src/`、未推送 `exec/necro-jockey-day3`）。
+- 状态：已由用户裁定（2026-12-02，`ops#47`）：选 A。不修改 `src/core/game-state.ts` 中的 `applyDemoRotation` 行为；将原全局严格递增 `HitTimesOrdered`（`<`）移入 `verification/lockframe/expected/HitTimesOrdered.cfg` 作预期反例说明；基线与 `conformance.test.ts` 改验单条带锁判定线严格递增（`MinHitGap` / `MinSecondSawGap` / `MinSeamArcGap`）、单次 `applyDemoRotation` 的 `events` 非递减、不倒退时间戳下 `s.hitTimes` 非递减与全体 `HitTimesWindowed`；突变体 `M7`（忘写 `lastBoundary7LockMs`）改为直接断言违反 `MinHitGap`。
