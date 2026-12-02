@@ -67,6 +67,7 @@ TICKET_SCRIPTS: tuple[tuple[str, str], ...] = (
     ("model_m5_t4", "tests.e2e.model_m5_t4"),
     ("backdrop_m5_t5", "tests.e2e.backdrop_m5_t5"),
     ("content_m5_t6", "tests.e2e.content_m5_t6"),
+    ("feel_m5_t8", "tests.e2e.feel_m5_t8"),
 )
 
 _RUN_STARTED = time.monotonic()
@@ -176,8 +177,8 @@ def _perform_rip_hit(session: TestSession) -> dict[str, Any]:
     if session.snapshot()["burnoutRemainingMs"] > 0:
         fast_advance(session, int(session.snapshot()["burnoutRemainingMs"]) + 80)
     drv = fast_scrub_to_T(session, 6.6, direction="shortest", keep_grabbed=True, step_ms=32)
-    drv.drag_frames(1.4, step_ms=32, keep_grabbed=True)
-    drv.drag_frames(-1.95, step_ms=32, keep_grabbed=False)
+    fast_scrub_to_T(session, 8.05, direction="cw", keep_grabbed=True, step_ms=32, ptr=drv)
+    fast_scrub_to_T(session, 5.95, direction="ccw", keep_grabbed=False, step_ms=32, ptr=drv)
     after = session.snapshot()
     if int(after["stats"]["rips"]) <= before_rips:
         raise AssertionError(f"Expected stats.rips > {before_rips}, got {after['stats']}")
@@ -193,24 +194,21 @@ def _perform_overload_hit(session: TestSession) -> dict[str, Any]:
             return cur
         if cur["burnoutRemainingMs"] > 0:
             fast_advance(session, int(cur["burnoutRemainingMs"]) + 80)
-        drv = fast_scrub_to_T(session, 7.35, direction="shortest", keep_grabbed=True, step_ms=32)
-        for idx in range(24):
+        drv = fast_scrub_to_T(session, 8.20, direction="shortest", keep_grabbed=True, step_ms=32)
+        for idx in range(30):
             s = session.snapshot()
             if s["burnoutRemainingMs"] > 0 or s["runPhase"] != "playing":
                 break
-            if s["heat"] >= 0.78 and s["heat"] < s["maxHeat"]:
+            if s["heat"] >= 0.76 and s["heat"] < s["maxHeat"]:
                 break
             sign = 1.0 if idx % 2 == 0 else -1.0
-            drv.drag_frames(sign * 1.1, step_ms=16, keep_grabbed=True)
+            drv.drag_frames(sign * 0.6, step_ms=16, keep_grabbed=True)
         cur = session.snapshot()
         if cur["burnoutRemainingMs"] > 0:
             drv.up()
             continue
-        if cur["heat"] >= 0.76 and cur["heat"] < cur["maxHeat"]:
-            cur_t = cur["T"] % 12.0
-            if cur_t < 8.75:
-                drv.drag_frames(8.75 - cur_t, step_ms=32, keep_grabbed=True)
-            drv.drag_frames(0.6, step_ms=32, keep_grabbed=False)
+        if cur["heat"] >= 0.755 and cur["heat"] < cur["maxHeat"]:
+            fast_scrub_to_T(session, 9.25, direction="cw", keep_grabbed=False, step_ms=32, ptr=drv)
         else:
             drv.up()
         after = session.snapshot()
@@ -241,7 +239,7 @@ def flow_main(harness: BrowserHarness, viewport: str, outdir: Path) -> tuple[dic
             _perform_perfect_parry(session)
             _perform_rip_hit(session)
             _perform_overload_hit(session)
-            snap = fast_clear_wave(session, max_loops=120)
+            snap = fast_clear_wave(session, max_loops=140)
             if snap["runPhase"] != "drafting":
                 raise AssertionError(f"Expected drafting after wave 1, got {snap['runPhase']}")
             fast_advance(session, 64)
@@ -481,8 +479,7 @@ def flow_burnout_recovery(harness: BrowserHarness, viewport: str, outdir: Path) 
                     break
                 sign = 1.0 if idx % 2 == 0 else -1.0
                 drv.drag_frames(sign * 1.1, step_ms=16, keep_grabbed=True)
-            drv.up()
-            fast_advance(session, 160)
+            fast_advance(session, 48)
             burned = session.snapshot()
             if not burned["burnoutActive"] or burned["burnoutRemainingMs"] <= 0:
                 raise AssertionError(f"Failed to enter burnout: {burned['heat']} rem={burned['burnoutRemainingMs']}")
@@ -491,9 +488,6 @@ def flow_burnout_recovery(harness: BrowserHarness, viewport: str, outdir: Path) 
             if int(burned["vfxCounts"]["smokeParticles"]) < 1:
                 raise AssertionError(f"Expected smokeParticles > 0 during burnout, got {burned['vfxCounts']}")
             assert_layout_clean(session, burned)
-            p_burn = outdir / f"burnout-active-{viewport}.png"
-            session.page.screenshot(path=str(p_burn))
-            shots.append(p_burn.name)
 
         with step(f"{viewport}:burnout_recovery: verify attack lockout and move freedom"):
             pre_slash = int(burned["actionCounts"]["slash"])
@@ -502,9 +496,9 @@ def flow_burnout_recovery(harness: BrowserHarness, viewport: str, outdir: Path) 
             pre_hp = int(burned["enemy"]["hp"])
             pre_x = float(burned["zombie"]["x"])
 
-            drv = fast_scrub_to_T(session, 6.6, direction="shortest", keep_grabbed=True, step_ms=24)
-            drv.drag_frames(1.4, step_ms=24, keep_grabbed=True)
-            drv.drag_frames(-1.9, step_ms=24, keep_grabbed=True)
+            fast_scrub_to_T(session, 6.6, direction="shortest", keep_grabbed=True, step_ms=24, ptr=drv)
+            drv.drag_frames(1.4, step_ms=32, keep_grabbed=True)
+            drv.drag_frames(-1.9, step_ms=32, keep_grabbed=True)
             during = session.snapshot()
             if not during["burnoutActive"]:
                 raise AssertionError("Burnout ended before lockout check completed")
@@ -515,9 +509,12 @@ def flow_burnout_recovery(harness: BrowserHarness, viewport: str, outdir: Path) 
                 or int(during["enemy"]["hp"]) != pre_hp
             ):
                 raise AssertionError(f"Attack leaked during burnout: {during['actionCounts']} hp={during['enemy']['hp']}")
+            p_burn = outdir / f"burnout-active-{viewport}.png"
+            session.page.screenshot(path=str(p_burn))
+            shots.append(p_burn.name)
 
             fast_scrub_to_T(session, 4.5, direction="shortest", keep_grabbed=True, step_ms=24, ptr=drv)
-            drv.drag_frames(-3.0, step_ms=24, keep_grabbed=False)
+            drv.drag_frames(-3.0, step_ms=24, keep_grabbed=True)
             moved = session.snapshot()
             if moved["zombie"]["x"] >= pre_x - 1.0:
                 raise AssertionError(f"Zombie could not retreat during burnout: {pre_x} -> {moved['zombie']['x']}")
@@ -525,6 +522,7 @@ def flow_burnout_recovery(harness: BrowserHarness, viewport: str, outdir: Path) 
         with step(f"{viewport}:burnout_recovery: recover and strike"):
             rem_ms = int(math.ceil(float(session.snapshot()["burnoutRemainingMs"])))
             fast_advance(session, max(100, rem_ms + 160))
+            drv.up()
             recovered = session.snapshot()
             if recovered["burnoutActive"] is not False or recovered["burnoutRemainingMs"] != 0:
                 raise AssertionError(f"Burnout did not clear: {recovered['burnoutRemainingMs']}")

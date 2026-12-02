@@ -495,3 +495,28 @@ export const TUTORIAL_STYLE = {
   skipFontPx: 12,
   scratchMinRad: 0.25,
 } as const;
+
+export const INPUT_CURVE = {
+  pointerFineGain: 1.0,
+  pointerSweepGain: 2.35,
+  pointerMaxOmegaRadPerS: 48,
+  wheelBaseGain: 1.0,
+  wheelFineGain: 0.82,
+  wheelSweepGain: 1.55,
+  wheelMaxOmegaRadPerS: 20,
+  fineSpeedRadPerS: 3.5,
+  boostSpeedStartRadPerS: 6.0,
+  boostSpeedFullRadPerS: 16.0,
+  boostStreakStartRad: 0.85,
+  boostStreakFullRad: 1.75,
+  streakResetGapMs: 120,
+  curveMinDtMs: 8,
+  curveMaxDtMs: 80,
+  curveDefaultDtMs: 16,
+  wheelStreakResetMs: 90,
+  wheelInertiaPeakMinPx: 18,
+  wheelInertiaDecayCount: 3,
+  wheelInertiaRatio: 0.45,
+  wheelInertiaCutoffPx: 6,
+  wheelInertiaDamp: 0.25,
+} as const;

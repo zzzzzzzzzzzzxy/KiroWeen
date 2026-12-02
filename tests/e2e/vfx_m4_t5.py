@@ -16,7 +16,7 @@ STEP_LIMIT_S = 60
 TOTAL_LIMIT_S = 300
 POOL_MAX = 160
 DRAW_P95_LIMIT_MS = 8.0
-STRESS_SECONDS = 9.0
+STRESS_SECONDS = 12.0
 KINDS = ("sparks", "lightningBolts", "shatterParticles", "smokeParticles")
 
 FREE_OVERLOAD = {

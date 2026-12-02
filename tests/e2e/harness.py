@@ -212,6 +212,7 @@ class TestSession:
     response_records: list[tuple[int, str]] = field(default_factory=list)
     _fetch_cdp: CDPSession | None = None
     _closed: bool = False
+    sim_ms: float = 0.0
 
     def snapshot(self) -> dict[str, Any]:
         snap = self.page.evaluate(
@@ -234,9 +235,12 @@ class TestSession:
         if ms <= 0:
             return
         if self.use_clock:
-            self.page.clock.run_for(int(round(ms)))
+            step_ms = int(round(ms))
+            self.page.clock.run_for(step_ms)
+            self.sim_ms += float(step_ms)
         else:
             self.page.wait_for_timeout(ms)
+            self.sim_ms += float(ms)
 
     def fast_advance(self, ms: float) -> None:
         rem = int(round(ms))
@@ -245,10 +249,12 @@ class TestSession:
         if not self.use_clock:
             self.step(rem)
             return
+        total = rem
         while rem > 0:
             chunk = min(48, rem)
             self.page.clock.fast_forward(chunk)
             rem -= chunk
+        self.sim_ms += float(total)
 
     def tick_frames(self, frames: int = 1, frame_ms: int = 16) -> None:
         total = frames * frame_ms

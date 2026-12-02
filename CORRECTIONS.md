@@ -25,3 +25,4 @@
 | 2026-11-29 | M4-T4 | 涉及文件漏列：总览未列 `audio-engine.test.ts`、`audio-fake.ts`、`tests/e2e/sfx_m4_t4.py`、`acceptance/m4-t4/` 与 `.gitignore`，均为单测、压测与截图的直接后续 | suzy 核对 | 判断 | 4 |
 | 2026-11-29 | M4-T5 | 涉及文件漏列：总览未列 `tests/e2e/vfx_m4_t5.py`、`acceptance/m4-t5/`，均为压测与截图的直接后续 | suzy 核对 | 判断 | 5 |
 | 2026-11-29 | M4-T6 | 涉及文件漏列：总览未列 `tests/e2e/restart_m4_t6.py`、`acceptance/m4-t6/`，均为重开取证与截图的直接后续 | suzy 核对 | 判断 | 6 |
+| 2026-12-03 | M5-T8（M5-T8-Q1） | 涉及文件与冻结规则变更：用户试玩反馈后裁定 1B+2C（`ops#53#issuecomment-7350964386`），放开 `src/input/turntable-input.ts`、`src/config.ts`、`src/combat/combat-config.ts` 与 `src/tuning.ts` 调参，并连带适配未列于原清单但耦合输入曲线的 `src/debug/autoscratch.ts` | 用户 | 判断 | 7 |

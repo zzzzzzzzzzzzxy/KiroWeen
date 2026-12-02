@@ -2,10 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   BAR_MS,
   BURNOUT_MS,
+  HEAT_COOL_DISCHARGE,
+  HEAT_COOL_NORMAL,
+  HEAT_COOL_RED_IDLE,
   HEAT_GAIN_PER_RAD,
   HEAT_MAX_SUPERCONDUCT,
   MOTOR_MAX_DT_S,
   OMEGA_0,
+  OVERLOAD_BASE_DAMAGE,
 } from '../config';
 import {
   applyDemoRotation,
@@ -180,7 +184,7 @@ describe('demo 4-sector, motor, heat & parry state', () => {
         if (ev.type === 'slash' || ev.type === 'saw') burstHits += 1;
       }
     }
-    expect(burstHits).toBeGreaterThanOrEqual(16);
+    expect(burstHits).toBeGreaterThanOrEqual(15);
 
     const sDual = createGameState(bounds);
     sDual.grabbing = true;
@@ -285,15 +289,17 @@ describe('demo 4-sector, motor, heat & parry state', () => {
     sCool.heatState.heat = 0.8;
     sCool.frameIndex = 2;
     for (let i = 1; i <= 10; i++) tickMotor(sCool, 0.04, i * 40, false);
-    expect(sCool.heatState.heat).toBeCloseTo(0.7, 9);
+    expect(sCool.heatState.heat).toBeCloseTo(0.8 - HEAT_COOL_NORMAL * 0.4, 9);
 
     sCool.frameIndex = 7;
+    const afterNormal = sCool.heatState.heat;
     for (let i = 1; i <= 10; i++) tickMotor(sCool, 0.04, 400 + i * 40, false);
-    expect(sCool.heatState.heat).toBeCloseTo(0.68, 9);
+    expect(sCool.heatState.heat).toBeCloseTo(afterNormal - HEAT_COOL_RED_IDLE * 0.4, 9);
 
     sCool.frameIndex = 10;
+    const afterRed = sCool.heatState.heat;
     for (let i = 1; i <= 10; i++) tickMotor(sCool, 0.04, 800 + i * 40, false);
-    expect(sCool.heatState.heat).toBeCloseTo(0.38, 9);
+    expect(sCool.heatState.heat).toBeCloseTo(afterRed - HEAT_COOL_DISCHARGE * 0.4, 9);
 
     const sBurst = createGameState(bounds);
     sBurst.grabbing = true;
@@ -304,7 +310,7 @@ describe('demo 4-sector, motor, heat & parry state', () => {
     expect(evBurst).toHaveLength(1);
     expect(evBurst[0]).toMatchObject({
       type: 'overload',
-      baseDamage: 45,
+      baseDamage: OVERLOAD_BASE_DAMAGE,
       isCrit: true,
       isRanged: true,
     });
@@ -370,8 +376,8 @@ describe('demo 4-sector, motor, heat & parry state', () => {
     expect(s.burnoutActive).toBe(false);
     expect(s.heatState.heat).toBe(0);
 
-    applyDemoRotation(s, framesToRad(-2.5), 1700);
-    const afterBurnout = applyDemoRotation(s, framesToRad(0.5), 2000);
+    applyDemoRotation(s, framesToRad(-2.5), 200 + BURNOUT_MS);
+    const afterBurnout = applyDemoRotation(s, framesToRad(0.5), 500 + BURNOUT_MS);
     expect(afterBurnout.some((e) => e.type === 'slash')).toBe(true);
 
     const sSuper = createGameState(bounds);

@@ -3,11 +3,120 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+
 from .harness import BrowserHarness, TestSession
 
 TWO_PI = 2.0 * math.pi
 FRAMES_PER_REV = 12.0
 RAD_PER_FRAME = TWO_PI / FRAMES_PER_REV
+
+CURVE_POINTER_FINE_GAIN = 1.0
+CURVE_POINTER_SWEEP_GAIN = 2.35
+CURVE_POINTER_MAX_OMEGA = 48.0
+CURVE_BOOST_SPEED_START = 6.0
+CURVE_BOOST_SPEED_FULL = 16.0
+CURVE_BOOST_STREAK_START = 0.85
+CURVE_BOOST_STREAK_FULL = 1.75
+CURVE_STREAK_RESET_GAP_MS = 120.0
+CURVE_MIN_DT_MS = 8.0
+CURVE_MAX_DT_MS = 80.0
+CURVE_DEFAULT_DT_MS = 16.0
+
+
+def _clamp(v: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, v))
+
+
+def _smoothstep01(t: float) -> float:
+    x = _clamp(t, 0.0, 1.0)
+    return x * x * (3.0 - 2.0 * x)
+
+
+def _eval_pointer_curve_mag(in_rad: float, dt_sec: float, streak_before: float) -> float:
+    omega_in = in_rad / dt_sec
+    streak_mid = streak_before + in_rad * 0.5
+    streak_t = _smoothstep01(
+        (streak_mid - CURVE_BOOST_STREAK_START)
+        / (CURVE_BOOST_STREAK_FULL - CURVE_BOOST_STREAK_START)
+    )
+    speed_t = _smoothstep01(
+        (omega_in - CURVE_BOOST_SPEED_START)
+        / (CURVE_BOOST_SPEED_FULL - CURVE_BOOST_SPEED_START)
+    )
+    sweep_t = streak_t * (0.55 + 0.45 * speed_t)
+    mult = CURVE_POINTER_FINE_GAIN + (CURVE_POINTER_SWEEP_GAIN - CURVE_POINTER_FINE_GAIN) * sweep_t
+    return min(in_rad * mult, CURVE_POINTER_MAX_OMEGA * dt_sec)
+
+
+class PointerCurveTracker:
+    def __init__(self) -> None:
+        self.streak_rad = 0.0
+        self.last_sign = 0
+        self.last_time_ms: float | None = None
+
+    def reset(self, now_ms: float | None = None) -> None:
+        self.streak_rad = 0.0
+        self.last_sign = 0
+        self.last_time_ms = now_ms
+
+    def next_dt_ms(self, now_ms: float) -> float:
+        if self.last_time_ms is not None and now_ms > self.last_time_ms:
+            return _clamp(now_ms - self.last_time_ms, CURVE_MIN_DT_MS, CURVE_MAX_DT_MS)
+        return CURVE_DEFAULT_DT_MS
+
+    def apply(self, base_rad: float, now_ms: float) -> float:
+        if base_rad == 0.0:
+            return 0.0
+        sign = 1.0 if base_rad > 0.0 else -1.0
+        abs_rad = abs(base_rad)
+        has_prev = self.last_time_ms is not None
+        gap_ms = (now_ms - self.last_time_ms) if has_prev and self.last_time_ms is not None else 0.0
+        dt_ms = (
+            _clamp(gap_ms, CURVE_MIN_DT_MS, CURVE_MAX_DT_MS)
+            if has_prev and gap_ms > 0.0
+            else CURVE_DEFAULT_DT_MS
+        )
+        dt_sec = dt_ms / 1000.0
+        if not has_prev or gap_ms > CURVE_STREAK_RESET_GAP_MS or int(sign) != self.last_sign:
+            self.streak_rad = 0.0
+        streak_before = self.streak_rad
+        self.streak_rad = streak_before + abs_rad
+        self.last_sign = int(sign)
+        self.last_time_ms = now_ms
+        return sign * _eval_pointer_curve_mag(abs_rad, dt_sec, streak_before)
+
+    def peek_invert(self, target_rad: float, now_ms: float) -> float:
+        if target_rad == 0.0:
+            return 0.0
+        sign = 1.0 if target_rad > 0.0 else -1.0
+        want = abs(target_rad)
+        has_prev = self.last_time_ms is not None
+        gap_ms = (now_ms - self.last_time_ms) if has_prev and self.last_time_ms is not None else 0.0
+        dt_ms = (
+            _clamp(gap_ms, CURVE_MIN_DT_MS, CURVE_MAX_DT_MS)
+            if has_prev and gap_ms > 0.0
+            else CURVE_DEFAULT_DT_MS
+        )
+        dt_sec = dt_ms / 1000.0
+        streak_before = (
+            0.0
+            if (not has_prev or gap_ms > CURVE_STREAK_RESET_GAP_MS or int(sign) != self.last_sign)
+            else self.streak_rad
+        )
+        max_out = CURVE_POINTER_MAX_OMEGA * dt_sec
+        clamped_want = min(want, max_out)
+        lo = 0.0
+        hi = max(clamped_want, clamped_want / CURVE_POINTER_FINE_GAIN) * 1.25
+        while _eval_pointer_curve_mag(hi, dt_sec, streak_before) < clamped_want and hi < 64.0:
+            hi *= 2.0
+        for _ in range(20):
+            mid = 0.5 * (lo + hi)
+            if _eval_pointer_curve_mag(mid, dt_sec, streak_before) < clamped_want:
+                lo = mid
+            else:
+                hi = mid
+        return sign * 0.5 * (lo + hi)
 
 
 class PointerDriver:
@@ -17,12 +126,41 @@ class PointerDriver:
         self.is_down = False
         self.x = 0.0
         self.y = 0.0
+        self.curve = PointerCurveTracker()
+        if self.mode == "touch" and self.session.cdp is not None:
+            self.session.page.evaluate(
+                "() => {"
+                " if (!window.__njPtrTrackInstalled) {"
+                "  window.__njPtrTrackInstalled = true;"
+                "  window.__njPtrSeq = 0;"
+                "  for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) {"
+                "   window.addEventListener(ev, () => { window.__njPtrSeq = (window.__njPtrSeq || 0) + 1; }, true);"
+                "  }"
+                " }"
+                "}"
+            )
+
+    def _touch_seq(self) -> int:
+        return int(self.session.page.evaluate("() => window.__njPtrSeq || 0"))
+
+    def _wait_touch_seq(self, before: int) -> None:
+        try:
+            self.session.page.wait_for_function(
+                "(b) => (window.__njPtrSeq || 0) > b",
+                arg=before,
+                timeout=200,
+                polling=5,
+            )
+        except PlaywrightTimeoutError:
+            pass
 
     def down(self, x: float, y: float, touch_id: int = 0) -> None:
         self.x = float(x)
         self.y = float(y)
         self.is_down = True
+        self.curve.reset(self.session.sim_ms)
         if self.mode == "touch" and self.session.cdp is not None:
+            before = self._touch_seq()
             self.session.cdp.send(
                 "Input.dispatchTouchEvent",
                 {
@@ -30,14 +168,19 @@ class PointerDriver:
                     "touchPoints": [{"x": self.x, "y": self.y, "id": touch_id}],
                 },
             )
+            self._wait_touch_seq(before)
         else:
             self.session.page.mouse.move(self.x, self.y)
             self.session.page.mouse.down()
 
     def move(self, x: float, y: float, touch_id: int = 0) -> None:
-        self.x = float(x)
-        self.y = float(y)
+        nx = float(x)
+        ny = float(y)
+        moved = abs(nx - self.x) >= 0.4 or abs(ny - self.y) >= 0.4
+        self.x = nx
+        self.y = ny
         if self.mode == "touch" and self.session.cdp is not None:
+            before = self._touch_seq() if moved else 0
             self.session.cdp.send(
                 "Input.dispatchTouchEvent",
                 {
@@ -45,6 +188,8 @@ class PointerDriver:
                     "touchPoints": [{"x": self.x, "y": self.y, "id": touch_id}],
                 },
             )
+            if moved:
+                self._wait_touch_seq(before)
         else:
             self.session.page.mouse.move(self.x, self.y)
 
@@ -52,7 +197,9 @@ class PointerDriver:
         if not self.is_down:
             return
         self.is_down = False
+        self.curve.reset(None)
         if self.mode == "touch" and self.session.cdp is not None:
+            before = self._touch_seq()
             self.session.cdp.send(
                 "Input.dispatchTouchEvent",
                 {
@@ -60,6 +207,7 @@ class PointerDriver:
                     "touchPoints": [{"x": self.x, "y": self.y, "id": touch_id}],
                 },
             )
+            self._wait_touch_seq(before)
         else:
             self.session.page.mouse.up()
 
@@ -98,33 +246,47 @@ def drag_dtheta(
 ) -> PointerDriver:
     cx, cy, r, w, _ = _disc(session)
     drv = driver or PointerDriver(session)
-    total_dx = d_theta * 0.45 * r
     y = cy + y_offset * r
 
     margin = 28.0
     max_span = max(60.0, min(140.0, (w - 2.0 * margin) * 0.45))
 
-    remaining = total_dx
+    remaining = d_theta
     if not drv.is_down:
-        start_x = cx - math.copysign(min(40.0, max_span * 0.3), total_dx) if total_dx != 0 else cx
+        est_dx = remaining * 0.45 * r
+        start_x = cx - math.copysign(min(40.0, max_span * 0.3), est_dx) if est_dx != 0 else cx
         drv.down(start_x, y)
         session.step(step_ms)
 
-    while abs(remaining) > 0.25:
-        seg = math.copysign(min(abs(remaining), max_span), remaining)
-        if drv.x + seg < margin or drv.x + seg > w - margin:
-            drv.up()
+    while abs(remaining) > 1e-3:
+        max_seg_rad = max_span / (0.45 * r) if r > 0 else 1.0
+        seg_rad = math.copysign(min(abs(remaining), max_seg_rad), remaining)
+        next_dt_ms = drv.curve.next_dt_ms(session.sim_ms)
+        max_step_rad = max(0.25, 0.72 * CURVE_POINTER_MAX_OMEGA * (next_dt_ms / 1000.0))
+        seg_px_est = abs(seg_rad * 0.45 * r)
+        seg_steps = max(
+            1,
+            int(math.ceil(abs(seg_rad) / max_step_rad)),
+            min(steps, int(math.ceil(seg_px_est / 14.0))),
+        )
+        step_rad = seg_rad / seg_steps
+        for _ in range(seg_steps):
+            now_ms = session.sim_ms
+            base_rad = drv.curve.peek_invert(step_rad, now_ms)
+            dx = base_rad * 0.45 * r
+            if drv.x + dx < margin or drv.x + dx > w - margin:
+                drv.up()
+                session.step(step_ms)
+                regrab_x = cx - math.copysign(min(50.0, max_span * 0.4), remaining)
+                drv.down(regrab_x, y)
+                session.step(step_ms)
+                now_ms = session.sim_ms
+                base_rad = drv.curve.peek_invert(step_rad, now_ms)
+                dx = base_rad * 0.45 * r
+            drv.curve.apply(base_rad, now_ms)
+            drv.move(drv.x + dx, y)
             session.step(step_ms)
-            regrab_x = cx - math.copysign(min(50.0, max_span * 0.4), remaining)
-            drv.down(regrab_x, y)
-            session.step(step_ms)
-
-        seg_steps = max(1, min(steps, int(math.ceil(abs(seg) / 14.0))))
-        seg_origin = drv.x
-        for k in range(1, seg_steps + 1):
-            drv.move(seg_origin + seg * (k / seg_steps), y)
-            session.step(step_ms)
-        remaining -= seg
+            remaining -= step_rad
 
     if not keep_grabbed:
         drv.up()
@@ -305,9 +467,9 @@ def build_heat(
 
 def build_heat_and_discharge(
     session: TestSession,
-    target_heat: float = 0.82,
+    target_heat: float = 0.80,
 ) -> dict[str, Any]:
-    build_heat(session, target_heat=target_heat)
+    build_heat(session, target_heat=target_heat, low_t=8.25, high_t=8.70)
     drv = scrub_to_T(session, 8.75, direction="cw", keep_grabbed=True, step_ms=16)
     scrub_to_T(session, 9.25, direction="cw", keep_grabbed=False, step_ms=16, driver=drv)
     return session.snapshot()
@@ -483,7 +645,7 @@ class FastPointer:
 
     def down(self, x: float, y: float) -> None:
         self.drv.down(x, y)
-        fast_advance(self.session, 16)
+        fast_advance(self.session, 24)
         self.x = self.drv.x
         self.y = self.drv.y
         self.is_down = True
@@ -508,29 +670,46 @@ class FastPointer:
         y_offset: float = 0.0,
         keep_grabbed: bool = True,
     ) -> None:
-        dx = d_frames * RAD_PER_FRAME * 0.45 * self.r
+        rem_rad = d_frames * RAD_PER_FRAME
         margin = 16.0
         target_y = self.cy + y_offset * self.r
-        rem = dx
+        dx_est = rem_rad * 0.45 * self.r
         if not self.is_down:
-            start_x = ((self.w - margin) if dx < 0 else margin) if abs(dx) > self.w * 0.3 else self.cx
+            start_x = ((self.w - margin) if dx_est < 0 else margin) if abs(dx_est) > self.w * 0.3 else self.cx
             self.down(start_x, target_y)
-        while abs(rem) > 0.25:
+        while abs(rem_rad) > 1e-3:
+            now_ms = self.session.sim_ms
+            next_dt_ms = self.drv.curve.next_dt_ms(now_ms)
+            safe_single_rad = 0.78 * CURVE_POINTER_MAX_OMEGA * (next_dt_ms / 1000.0)
+            total_mag = abs(rem_rad)
+            if total_mag <= safe_single_rad:
+                step_rad = rem_rad
+                advance_ms = step_ms
+            else:
+                sub_cap = max(0.35, min(0.68, safe_single_rad))
+                n_steps = max(2, int(math.ceil(total_mag / sub_cap)))
+                step_rad = rem_rad / n_steps
+                advance_ms = max(16, int(round(step_ms / n_steps)))
+            base_rad = self.drv.curve.peek_invert(step_rad, now_ms)
+            dx = base_rad * 0.45 * self.r
             lo = margin - self.x
             hi = (self.w - margin) - self.x
-            if (rem < 0 and self.x + rem < margin) or (rem > 0 and self.x + rem > self.w - margin):
-                if (rem < 0 and abs(lo) >= 24.0) or (rem > 0 and abs(hi) >= 24.0):
-                    part = lo if rem < 0 else hi
+            if (dx < 0 and self.x + dx < margin) or (dx > 0 and self.x + dx > self.w - margin):
+                if (dx < 0 and abs(lo) >= 24.0) or (dx > 0 and abs(hi) >= 24.0):
+                    part = lo if dx < 0 else hi
+                    part_base_rad = part / (0.45 * self.r)
+                    achieved_rad = self.drv.curve.apply(part_base_rad, now_ms)
                     self.move(self.x + part, target_y)
-                    fast_advance(self.session, step_ms)
-                    rem -= part
+                    fast_advance(self.session, advance_ms)
+                    rem_rad -= achieved_rad
                 self.up()
-                regrab_x = (self.w - margin) if rem < 0 else margin
+                regrab_x = (self.w - margin) if rem_rad < 0 else margin
                 self.down(regrab_x, target_y)
                 continue
-            self.move(self.x + rem, target_y)
-            fast_advance(self.session, step_ms)
-            rem = 0.0
+            self.drv.curve.apply(base_rad, now_ms)
+            self.move(self.x + dx, target_y)
+            fast_advance(self.session, advance_ms)
+            rem_rad -= step_rad
         if not keep_grabbed:
             self.up()
 
@@ -615,6 +794,20 @@ def fast_clear_wave(session: TestSession, max_loops: int = 120) -> dict[str, Any
         if enemy is None:
             fast_advance(session, 32)
             continue
+        if enemy["id"] == "executioner" and enemy["phase"] == "idle_ready":
+            drv = fast_scrub_to_T(session, 5.5, direction="shortest", keep_grabbed=True, step_ms=24)
+            for _ in range(25):
+                cur_s = session.snapshot()
+                cur_en = cur_s.get("enemy")
+                if (
+                    cur_s["runPhase"] != "playing"
+                    or not cur_en
+                    or cur_en["phase"] in ("stunned", "windup_aoe", "vulnerable", "approaching")
+                ):
+                    break
+                fast_advance(session, 64)
+            drv.up()
+            continue
         if enemy["phase"] == "windup_melee":
             rem = enemy["phaseDurationMs"] - enemy["phaseElapsedMs"]
             drv = fast_scrub_to_T(session, 5.5, direction="shortest", keep_grabbed=True, step_ms=32)
@@ -667,13 +860,28 @@ def fast_clear_wave(session: TestSession, max_loops: int = 120) -> dict[str, Any
             drv.drag_frames(1.4, step_ms=32, keep_grabbed=True)
             drv.drag_frames(-1.9, step_ms=32, keep_grabbed=False)
             continue
-        if snap["heat"] >= 0.76 and snap["heat"] < snap["maxHeat"]:
-            drv = fast_scrub_to_T(session, 8.75, direction="cw", keep_grabbed=True, step_ms=32)
-            drv.drag_frames(0.55, step_ms=40, keep_grabbed=False)
+        if snap["heat"] >= 0.755 and snap["heat"] < snap["maxHeat"]:
+            cur_t_mod = snap["T"] % 12.0
+            if 7.0 <= cur_t_mod < 9.0 or snap["heat"] < 0.78:
+                drv = fast_scrub_to_T(session, 8.75, direction="cw", keep_grabbed=True, step_ms=32)
+                drv.drag_frames(0.55, step_ms=40, keep_grabbed=False)
+            else:
+                fast_advance(session, 280)
             continue
         drv = fast_scrub_to_T(session, 5.95, direction="shortest", keep_grabbed=True, step_ms=32)
         for _ in range(2):
             drv.drag_frames(2.25, step_ms=32, keep_grabbed=True)
+            mid = session.snapshot()
+            en_mid = mid.get("enemy")
+            if (
+                mid["runPhase"] != "playing"
+                or mid["burnoutRemainingMs"] > 0
+                or (en_mid and en_mid["phase"] in ("windup_melee", "windup_aoe"))
+            ):
+                break
+            if mid["heat"] >= 0.755 and mid["heat"] < mid["maxHeat"]:
+                fast_scrub_to_T(session, 9.25, direction="cw", keep_grabbed=True, step_ms=32, ptr=drv)
+                break
             drv.drag_frames(-2.25, step_ms=32, keep_grabbed=True)
             cur = session.snapshot()
             en = cur.get("enemy")
@@ -682,9 +890,6 @@ def fast_clear_wave(session: TestSession, max_loops: int = 120) -> dict[str, Any
                 or cur["burnoutRemainingMs"] > 0
                 or (en and en["phase"] in ("windup_melee", "windup_aoe"))
             ):
-                break
-            if cur["heat"] >= 0.76 and cur["heat"] < cur["maxHeat"]:
-                drv.drag_frames(3.3, step_ms=32, keep_grabbed=True)
                 break
         drv.up()
     return session.snapshot()

@@ -26,7 +26,7 @@ export const HYBRID_X_SCALE = 0.45;
 export const HYBRID_Y_SCALE = 0.90;
 export const HYBRID_EDGE_START = 0.35;
 export const HYBRID_EDGE_SPAN = 0.45;
-export const WHEEL_SENSITIVITY_PX = 220;
+export const WHEEL_SENSITIVITY_PX = 460;
 export const WHEEL_RELEASE_MS = 140;
 
 export const DEMO_MOVE_FRAMES = 5;
@@ -36,7 +36,7 @@ export const MOVE_BACK_MULT = 0.7;
 export const PARRY_FRAME_START = 5;
 export const PARRY_FRAME_END = 7;
 export const PARRY_OMEGA_MAX = 0.5;
-export const PARRY_GRACE_MS = 150;
+export const PARRY_GRACE_MS = 120;
 
 export const ATTACK_FRAME_START = 7;
 export const ATTACK_FRAME_END = 9;
@@ -51,20 +51,20 @@ export const DISCHARGE_BOUNDARY = 9;
 export const SEAM_ARC_COOLDOWN_MS = 120;
 
 export const SLASH_BASE_DAMAGE = 12;
-export const SAW_BASE_DAMAGE = 6;
+export const SAW_BASE_DAMAGE = 5;
 export const RIP_BASE_DAMAGE = 30;
-export const OVERLOAD_BASE_DAMAGE = 45;
+export const OVERLOAD_BASE_DAMAGE = 40;
 export const OVERLOAD_PARALYZE_MS = 1000;
 export const SEAM_ARC_BASE_DAMAGE = 15;
 
 export const HEAT_MAX_DEFAULT = 1.0;
 export const HEAT_MAX_SUPERCONDUCT = 1.2;
-export const HEAT_GAIN_PER_RAD = 0.16;
-export const HEAT_COOL_NORMAL = 0.25;
+export const HEAT_GAIN_PER_RAD = 0.22;
+export const HEAT_COOL_NORMAL = 0.20;
 export const HEAT_COOL_RED_IDLE = 0.05;
 export const HEAT_COOL_DISCHARGE = 0.75;
 export const OVERLOAD_HEAT_THRESHOLD = 0.75;
-export const BURNOUT_MS = 1500;
+export const BURNOUT_MS = 1800;
 
 export const START_LEAD_MS = 100;
 export const EXCERPT_OFFSET_S = 73.860;

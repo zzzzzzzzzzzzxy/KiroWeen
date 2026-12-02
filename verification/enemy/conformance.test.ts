@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { mulberry32 } from '../../src/audio/sample-gen';
+import { OVERLOAD_BASE_DAMAGE } from '../../src/config';
 import {
   DEFLECT_DAMAGE,
   EXECUTIONER_AOE_DAMAGE,
@@ -160,19 +161,20 @@ describe('enemy FSM conformance: model-trace replay', () => {
     expect(b.enemy.phase).toBe('idle_ready');
     expect(b.enemy.x).toBeCloseTo(168, 6);
 
-    for (let i = 0; i < 6; i++) {
+    const survivalHits = Math.ceil(ZOMBIE_MAX_HP / PENITENT_MELEE_DAMAGE) - 1;
+    for (let i = 0; i < survivalHits; i++) {
       const fb = tickBattle(
         b,
         PENITENT_ATTACK_INTERVAL_MS + PENITENT_WINDUP_MS,
         z,
-        2320 + (i + 1) * 4300,
+        2320 + (i + 1) * (PENITENT_ATTACK_INTERVAL_MS + PENITENT_WINDUP_MS),
       );
       expect(fb).toEqual([
         { type: 'zombie_hit', damage: PENITENT_MELEE_DAMAGE, source: 'melee' },
       ]);
       expect(b.enemy.phase).toBe('idle_ready');
     }
-    expect(b.zombie.hp).toBe(10);
+    expect(b.zombie.hp).toBe(ZOMBIE_MAX_HP - survivalHits * PENITENT_MELEE_DAMAGE);
     expect(b.outcome).toBe('ongoing');
 
     const defeatFb = tickBattle(
@@ -338,7 +340,9 @@ describe('enemy FSM conformance: model-trace replay', () => {
 
     tickBattle(b, SHIELD_KNIGHT_ATTACK_INTERVAL_MS, { x: 332, isParrying: false }, 9600);
     expect(b.enemy.phase).toBe('windup_melee');
-    expect(b.healCooldownMs).toBe(0);
+    expect(b.healCooldownMs).toBe(
+      Math.max(0, SHIELD_KNIGHT_HEAL_INTERVAL_MS - PARRY_STUN_MS - SHIELD_KNIGHT_ATTACK_INTERVAL_MS),
+    );
 
     tickBattle(b, SHIELD_KNIGHT_WINDUP_MS, { x: 332, isParrying: false }, 10400);
     expect(b.zombie.hp).toBe(ZOMBIE_MAX_HP - SHIELD_KNIGHT_MELEE_DAMAGE);
@@ -507,7 +511,7 @@ describe('enemy FSM conformance: model-trace replay', () => {
     tickBattle(b, 2000, { x: 140, isParrying: false }, 6301);
     expect(b.enemy.phase).toBe('idle_ready');
 
-    tickBattle(b, 1600, { x: 140, isParrying: false }, 7901);
+    tickBattle(b, PENITENT_ATTACK_INTERVAL_MS - 2000, { x: 140, isParrying: false }, 7101);
     expect(b.enemy.phase).toBe('windup_melee');
 
     applyPlayerActions(b, [makeAction('overload', 8000)], { x: 20, isParrying: false }, 8000);
@@ -574,7 +578,7 @@ describe('enemy FSM conformance: model-trace replay', () => {
     expect(chooseSplice(b, 'seam_arc_splice')).toEqual([]);
     expect(b.equipped).toEqual(['seam_arc_splice']);
     expect(b.draftChoices).toEqual([]);
-    expect(b.zombie.hp).toBe(ZOMBIE_MAX_HP);
+    expect(b.zombie.hp).toBe(Math.min(ZOMBIE_MAX_HP, 70 + SPLICE_HEAL_HP));
     expect(b.wave).toBe(2);
     expect(b.enemy.id).toBe('shield_knight');
     expect(b.enemy.phase).toBe('approaching');
@@ -698,7 +702,9 @@ describe('enemy FSM conformance: model-trace replay', () => {
     expect(k.healCooldownMs).toBeNull();
     applyPlayerActions(
       k,
-      Array.from({ length: 6 }, () => makeAction('seam_arc', 300)),
+      Array.from({ length: Math.ceil((SHIELD_KNIGHT_SHIELD - 15) / 15) }, () =>
+        makeAction('seam_arc', 300),
+      ),
       far,
       300,
     );
@@ -734,8 +740,8 @@ describe('enemy FSM conformance: model-trace replay', () => {
       {
         type: 'hit',
         actionType: 'overload',
-        damage: 45 * PARRY_VULN_MULT,
-        hpDamage: 45 * PARRY_VULN_MULT,
+        damage: OVERLOAD_BASE_DAMAGE * PARRY_VULN_MULT,
+        hpDamage: OVERLOAD_BASE_DAMAGE * PARRY_VULN_MULT,
         isCrit: true,
         isRanged: true,
       },

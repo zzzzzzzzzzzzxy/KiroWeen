@@ -122,4 +122,4 @@
     - **2B（仅解冻 `src/combat/combat-config.ts` 战斗数值）**：保持状态机结构不变，适度提高敌人血量/伤害、缩短蓄力与攻击间隔、微调 `SPLICE_HEAL_HP` 等；改动后按规矩跑 `npm run verify -- --only enemy` 并同步 `enemy.test.ts` 与 E2E。
     - **2C（解冻 `src/combat/combat-config.ts` + `src/config.ts` 热量/招架/输出数值，推荐）**：在 2B 基础上微调红区积热 `HEAT_GAIN_PER_RAD`、电锯/紫电伤害或 `PARRY_GRACE_MS`，限制只靠蓝/红/紫三区站撸过关；改动后按规矩跑完整 `npm run verify`（`lockframe` + `enemy`）并同步相关单测与 E2E。
   - **维度 3（G-53 rubric 与内容范围）**：请补充 G-53 rubric 四项打分（1–5 分）；并确认对“内容太少”维持 G-50 边界（不加新敌人/波次/贴片，靠提升难度强化博弈深度）或另行指派需求。
-- 状态：待用户裁定（2026-12-02，`ops#53`）。
+- 状态：已裁定并落地执行（2026-12-02 23:48 CST，`ops#53#issuecomment-7350964386`）：**1B + 2C**，维持 G-50 内容边界；放开 `src/tuning.ts`、`src/input/turntable-input.ts`、`src/config.ts`、`src/combat/combat-config.ts` 调参及对应单测 / E2E / 形式化校验；G-53 rubric 评分延后至本轮重测后再补。

@@ -6,10 +6,16 @@ import {
   WHEEL_SENSITIVITY_PX,
 } from '../config';
 import { computeLayout } from '../render/layout';
+import { INPUT_CURVE } from '../tuning';
 import {
   attachTurntableInput,
   computeHybridDeltaTheta,
   computeWheelDeltaTheta,
+  createInputCurveState,
+  createWheelInertiaState,
+  invertPointerDeltaTheta,
+  shapeInputDeltaTheta,
+  suppressWheelInertia,
 } from './turntable-input';
 
 type Listener = (ev: unknown) => void;
@@ -75,8 +81,8 @@ describe('turntable-input hybrid & full lower-screen grab', () => {
   });
 
   it('computes wheel delta across pixel and line modes', () => {
-    expect(computeWheelDeltaTheta(0, 220, 0)).toBeCloseTo(1, 8);
-    expect(computeWheelDeltaTheta(220, 0, 0)).toBeCloseTo(-1, 8);
+    expect(computeWheelDeltaTheta(0, WHEEL_SENSITIVITY_PX, 0)).toBeCloseTo(1, 8);
+    expect(computeWheelDeltaTheta(WHEEL_SENSITIVITY_PX, 0, 0)).toBeCloseTo(-1, 8);
     expect(computeWheelDeltaTheta(0, 10, 1)).toBeCloseTo(
       (10 * 16) / WHEEL_SENSITIVITY_PX,
       8,
@@ -203,6 +209,107 @@ describe('turntable-input hybrid & full lower-screen grab', () => {
     expect(releases.length).toBe(0);
 
     vi.advanceTimersByTime(WHEEL_RELEASE_MS);
+    expect(releases.length).toBe(1);
+
+    detach();
+  });
+
+  it('keeps single-sector pointer oscillations linear and accelerates sustained sweeps', () => {
+    const oscState = createInputCurveState();
+    for (let i = 0; i < 6; i++) {
+      const sign = i % 2 === 0 ? 1 : -1;
+      const out = shapeInputDeltaTheta(sign * 0.35, 100 + i * 24, 'pointer', oscState);
+      expect(out).toBeCloseTo(sign * 0.35, 8);
+    }
+
+    const sweepState = createInputCurveState();
+    let totalOut = 0;
+    let totalIn = 0;
+    for (let i = 0; i < 12; i++) {
+      const stepRad = 0.25;
+      totalIn += stepRad;
+      totalOut += shapeInputDeltaTheta(stepRad, 100 + i * 16, 'pointer', sweepState);
+    }
+    expect(totalOut).toBeGreaterThan(totalIn * 1.45);
+    expect(totalOut).toBeLessThan(totalIn * INPUT_CURVE.pointerSweepGain);
+  });
+
+  it('attenuates slow trackpad wiggles, caps runaway wheel velocity, and suppresses inertial tails', () => {
+    const wheelState = createInputCurveState();
+    const firstSlow = shapeInputDeltaTheta(0.015, 100, 'wheel', wheelState);
+    const slowOut = shapeInputDeltaTheta(0.015, 132, 'wheel', wheelState);
+    expect(Math.abs(firstSlow)).toBeLessThan(0.015);
+    expect(Math.abs(slowOut)).toBeCloseTo(0.015 * INPUT_CURVE.wheelFineGain, 3);
+
+    const fastOut = shapeInputDeltaTheta(2.5, 148, 'wheel', wheelState);
+    expect(fastOut).toBeLessThanOrEqual(INPUT_CURVE.wheelMaxOmegaRadPerS * 0.016 + 1e-9);
+
+    const inertia = createWheelInertiaState();
+    expect(suppressWheelInertia(80, 100, inertia)).toBe(80);
+    expect(suppressWheelInertia(60, 116, inertia)).toBe(60);
+    expect(suppressWheelInertia(42, 132, inertia)).toBe(42);
+    expect(suppressWheelInertia(28, 148, inertia)).toBeCloseTo(28 * INPUT_CURVE.wheelInertiaDamp, 8);
+    expect(suppressWheelInertia(16, 164, inertia)).toBeCloseTo(16 * INPUT_CURVE.wheelInertiaDamp, 8);
+    expect(suppressWheelInertia(5, 180, inertia)).toBe(0);
+    expect(suppressWheelInertia(-12, 196, inertia)).toBe(-12);
+  });
+
+  it('invertPointerDeltaTheta recovers exact pointer trajectory across sweep acceleration', () => {
+    const forwardState = createInputCurveState();
+    const inverseState = createInputCurveState();
+    const targets = [0.3, 0.5, 0.7, 0.7, 0.6, -0.4, -0.7];
+    for (let i = 0; i < targets.length; i++) {
+      const ts = 100 + i * 16;
+      const base = invertPointerDeltaTheta(targets[i], ts, inverseState);
+      const actual = shapeInputDeltaTheta(base, ts, 'pointer', forwardState);
+      expect(actual).toBeCloseTo(targets[i], 3);
+    }
+  });
+
+  it('suppressed zero wheel tail does not keep extending wheel auto-release timer', () => {
+    const target = makeEventTarget();
+    const canvas = {
+      ...target,
+      getBoundingClientRect: () => ({ left: 0, top: 0 }),
+      setPointerCapture: vi.fn(),
+    } as unknown as HTMLCanvasElement;
+    const layout = computeLayout(1280, 720);
+
+    const samples: number[] = [];
+    const releases: number[] = [];
+    const detach = attachTurntableInput(canvas, () => layout, {
+      onGrab: () => {},
+      onSample: (dTheta) => samples.push(dTheta),
+      onSampleBatchEnd: () => {},
+      onRelease: () => releases.push(1),
+      onPointerDownElsewhere: () => {},
+    });
+
+    const deltas = [80, 60, 42, 28];
+    deltas.forEach((dy, i) => {
+      target.dispatch('wheel', {
+        preventDefault: vi.fn(),
+        clientX: layout.disc.cx,
+        clientY: layout.disc.cy,
+        deltaX: 0,
+        deltaY: dy,
+        deltaMode: 0,
+        timeStamp: 100 + i * 16,
+      });
+    });
+    const countBeforeTail = samples.length;
+    vi.advanceTimersByTime(WHEEL_RELEASE_MS - 30);
+    target.dispatch('wheel', {
+      preventDefault: vi.fn(),
+      clientX: layout.disc.cx,
+      clientY: layout.disc.cy,
+      deltaX: 0,
+      deltaY: 4,
+      deltaMode: 0,
+      timeStamp: 164,
+    });
+    expect(samples.length).toBe(countBeforeTail);
+    vi.advanceTimersByTime(35);
     expect(releases.length).toBe(1);
 
     detach();

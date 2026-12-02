@@ -1,4 +1,9 @@
 import { HYBRID_X_SCALE } from '../config';
+import {
+  createInputCurveState,
+  invertPointerDeltaTheta,
+  resetInputCurveState,
+} from '../input/turntable-input';
 import type { Layout } from '../render/layout';
 
 export type AutoScratchMode =
@@ -65,6 +70,9 @@ export function startAutoScratch(
   const spec = MODE_SPECS[mode];
   let intervalId: number | null = null;
   let stopped = false;
+  const curveState = createInputCurveState();
+  let lastTargetTheta = 0;
+  let currentPx = 0;
 
   const dispatchHorizontal = (
     type: 'pointerdown' | 'pointermove' | 'pointerup',
@@ -88,17 +96,31 @@ export function startAutoScratch(
     );
   };
 
+  const stepToTarget = (t: number, nowMs: number): number => {
+    const R = getLayout().disc.R;
+    if (R <= 0) return currentPx;
+    const targetTheta = spec.xOffsetPx(t, R) / (HYBRID_X_SCALE * R);
+    const dTarget = targetTheta - lastTargetTheta;
+    lastTargetTheta = targetTheta;
+    const baseRad = invertPointerDeltaTheta(dTarget, nowMs, curveState);
+    currentPx += baseRad * HYBRID_X_SCALE * R;
+    return currentPx;
+  };
+
   const timeoutId = window.setTimeout(() => {
     if (stopped) return;
     const startTs = performance.now();
+    resetInputCurveState(curveState, startTs);
+    lastTargetTheta = 0;
+    currentPx = 0;
     dispatchHorizontal('pointerdown', 0);
 
     intervalId = window.setInterval(() => {
       if (stopped) return;
-      const R = getLayout().disc.R;
-      const t = (performance.now() - startTs) / 1000;
+      const nowMs = performance.now();
+      const t = (nowMs - startTs) / 1000;
       if (t >= spec.duration) {
-        const finalPx = spec.xOffsetPx(spec.duration, R);
+        const finalPx = stepToTarget(spec.duration, nowMs);
         dispatchHorizontal('pointermove', finalPx);
         dispatchHorizontal('pointerup', finalPx);
         if (intervalId !== null) {
@@ -107,7 +129,7 @@ export function startAutoScratch(
         }
         return;
       }
-      dispatchHorizontal('pointermove', spec.xOffsetPx(t, R));
+      dispatchHorizontal('pointermove', stepToTarget(t, nowMs));
     }, 4);
   }, 500);
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { OVERLOAD_BASE_DAMAGE } from '../config';
 import type { ActionEvent } from '../core/game-state';
 import {
   DEFLECT_DAMAGE,
@@ -21,15 +22,17 @@ import {
   PENITENT_MELEE_DAMAGE,
   PENITENT_WINDUP_MS,
   SHATTER_STUN_MS,
-  SPLICE_PARRY_SET_HEAT,
   SHIELD_KNIGHT_ATTACK_INTERVAL_MS,
   SHIELD_KNIGHT_HEAL_DURATION_MS,
   SHIELD_KNIGHT_HEAL_INTERRUPT_DMG,
   SHIELD_KNIGHT_HEAL_INTERVAL_MS,
+  SHIELD_KNIGHT_HEAL_PER_S,
   SHIELD_KNIGHT_MAX_HP,
   SHIELD_KNIGHT_MELEE_DAMAGE,
   SHIELD_KNIGHT_SHIELD,
   SHIELD_KNIGHT_WINDUP_MS,
+  SPLICE_HEAL_HP,
+  SPLICE_PARRY_SET_HEAT,
   ZOMBIE_MAX_HP,
 } from './combat-config';
 import {
@@ -175,7 +178,7 @@ describe('combat base & Wave 1 penitent', () => {
         isRanged: true,
       },
     ]);
-    expect(b.enemy.hp).toBe(155);
+    expect(b.enemy.hp).toBe(PENITENT_MAX_HP - 45);
     expect(b.enemy.phase).toBe('stunned');
     expect(b.enemy.phaseDurationMs).toBe(OVERLOAD_STUN_MS);
     expect(b.enemy.vulnMult).toBe(1.0);
@@ -190,7 +193,7 @@ describe('combat base & Wave 1 penitent', () => {
     expect(b2.enemy.phase).toBe('stunned');
     expect(b2.enemy.phaseDurationMs).toBe(OVERLOAD_STUN_MS);
 
-    const afterCancel = tickBattle(b2, 900, z2, 4550);
+    const afterCancel = tickBattle(b2, OVERLOAD_STUN_MS - 100, z2, 4550);
     expect(afterCancel).toEqual([]);
     expect(b2.zombie.hp).toBe(ZOMBIE_MAX_HP);
     expect(b2.enemy.phase).toBe('stunned');
@@ -265,10 +268,10 @@ describe('combat base & Wave 1 penitent', () => {
     tickBattle(b, PENITENT_ATTACK_INTERVAL_MS, { x: 100, isParrying: false }, 3500);
     expect(b.enemy.phase).toBe('windup_melee');
 
-    tickBattle(b, 400, { x: 100, isParrying: false }, 3900);
+    tickBattle(b, PENITENT_WINDUP_MS / 2, { x: 100, isParrying: false }, 3900);
     expect(b.enemy.x).toBe(160);
 
-    const dodgeFb = tickBattle(b, 400, { x: 70, isParrying: true }, 4300);
+    const dodgeFb = tickBattle(b, PENITENT_WINDUP_MS / 2, { x: 70, isParrying: true }, 4300);
     expect(dodgeFb).toEqual([{ type: 'dodge' }]);
     expect(b.zombie.hp).toBe(ZOMBIE_MAX_HP);
     expect(b.enemy.phase).toBe('idle_ready');
@@ -381,10 +384,11 @@ describe('combat base & Wave 1 penitent', () => {
     bLose.enemy.x = 160;
     const z = { x: 100, isParrying: false };
     let t = 0;
-    for (let i = 0; i < 6; i++) {
+    const survivalHits = Math.ceil(ZOMBIE_MAX_HP / PENITENT_MELEE_DAMAGE) - 1;
+    for (let i = 0; i < survivalHits; i++) {
       tickBattle(bLose, PENITENT_ATTACK_INTERVAL_MS + PENITENT_WINDUP_MS, z, (t += 4300));
     }
-    expect(bLose.zombie.hp).toBe(10);
+    expect(bLose.zombie.hp).toBe(ZOMBIE_MAX_HP - survivalHits * PENITENT_MELEE_DAMAGE);
     expect(bLose.outcome).toBe('ongoing');
 
     const finalFb = tickBattle(
@@ -469,7 +473,7 @@ describe('Wave 2 shield_knight', () => {
     expect(b.zombie.hp).toBe(55);
     pickFirstChoice(b);
     expect(b.wave).toBe(2);
-    expect(b.zombie.hp).toBe(85);
+    expect(b.zombie.hp).toBe(55 + SPLICE_HEAL_HP);
     expect(b.enemy).toMatchObject({
       id: 'shield_knight',
       name: '圣银重盾卫',
@@ -664,7 +668,7 @@ describe('Wave 2 shield_knight', () => {
         isRanged: true,
       },
     ]);
-    expect(b.enemy.shield).toBe(55);
+    expect(b.enemy.shield).toBe(SHIELD_KNIGHT_SHIELD - 45);
     expect(b.enemy.hp).toBe(SHIELD_KNIGHT_MAX_HP);
     expect(b.enemy.phase).toBe('stunned');
     expect(b.enemy.phaseDurationMs).toBe(OVERLOAD_STUN_MS);
@@ -672,23 +676,24 @@ describe('Wave 2 shield_knight', () => {
     tickBattle(b, OVERLOAD_STUN_MS, { x: 100, isParrying: false }, 1100);
     const fb2 = applyPlayerActions(b, [makeAction('overload')], z, 1200);
     expect(fb2[0]).toMatchObject({ damage: 45, hpDamage: 0 });
-    expect(b.enemy.shield).toBe(10);
+    expect(b.enemy.shield).toBe(SHIELD_KNIGHT_SHIELD - 90);
     expect(b.enemy.hp).toBe(SHIELD_KNIGHT_MAX_HP);
 
     tickBattle(b, OVERLOAD_STUN_MS, { x: 100, isParrying: false }, 2200);
     const fb3 = applyPlayerActions(b, [makeAction('overload')], z, 2300);
+    const expectedOverflow = Math.max(0, 45 - (SHIELD_KNIGHT_SHIELD - 90));
     expect(fb3).toEqual([
       {
         type: 'hit',
         actionType: 'overload',
         damage: 45,
-        hpDamage: 35,
+        hpDamage: expectedOverflow,
         isCrit: true,
         isRanged: true,
       },
     ]);
     expect(b.enemy.shield).toBe(0);
-    expect(b.enemy.hp).toBe(SHIELD_KNIGHT_MAX_HP - 35);
+    expect(b.enemy.hp).toBe(SHIELD_KNIGHT_MAX_HP - expectedOverflow);
     expect(b.enemy.phase).toBe('stunned');
     expect(b.enemy.phaseDurationMs).toBe(OVERLOAD_STUN_MS);
 
@@ -723,13 +728,17 @@ describe('Wave 2 shield_knight', () => {
     b.enemy.x = 160;
     b.enemy.shield = 0;
     b.healCooldownMs = 0;
-    b.enemy.hp = 300;
+    const startHp = SHIELD_KNIGHT_MAX_HP - 80;
+    b.enemy.hp = startHp;
 
     tickBattle(b, 1, { x: 100, isParrying: false }, 1);
     expect(b.enemy.phase).toBe('channel_heal');
 
     tickBattle(b, SHIELD_KNIGHT_HEAL_DURATION_MS - 1, { x: 100, isParrying: false }, 2500);
-    expect(b.enemy.hp).toBeCloseTo(350, 6);
+    expect(b.enemy.hp).toBeCloseTo(
+      startHp + (SHIELD_KNIGHT_HEAL_PER_S * SHIELD_KNIGHT_HEAL_DURATION_MS) / 1000,
+      6,
+    );
     expect(b.enemy.phase).toBe('idle_ready');
 
     tickBattle(b, SHIELD_KNIGHT_HEAL_INTERVAL_MS, { x: 100, isParrying: true }, 7500);
@@ -909,7 +918,7 @@ describe('Wave 3 executioner', () => {
     expect(b.zombie.hp).toBe(64);
     pickFirstChoice(b);
     expect(b.wave).toBe(3);
-    expect(b.zombie.hp).toBe(94);
+    expect(b.zombie.hp).toBe(64 + SPLICE_HEAL_HP);
     expect(b.enemy).toMatchObject({
       id: 'executioner',
       name: '断头台处刑官',
@@ -1477,7 +1486,7 @@ describe('M3 drafting pause and chooseSplice', () => {
     expect(b.equipped).toEqual([picked]);
     expect(b.draftChoices).toEqual([]);
     expect(isDrafting(b)).toBe(false);
-    expect(b.zombie.hp).toBe(85);
+    expect(b.zombie.hp).toBe(55 + SPLICE_HEAL_HP);
     expect(b.wave).toBe(2);
     expect(b.enemy).toMatchObject({
       id: 'shield_knight',
@@ -1856,13 +1865,14 @@ describe('M3-T2 G-23 charged_iron_maiden', () => {
 
   it('48. perfect parry sets heat 0.85 instead of lowering 0.30 and fires one overload on the parry stun without refreshing it', () => {
     const b = windupWave1('charged_iron_maiden');
+    const expectedDmg = OVERLOAD_BASE_DAMAGE * PARRY_VULN_MULT;
     const fb = tickBattle(b, PENITENT_WINDUP_MS, { ...PARRY_Z, heat: 0.3 }, 4300);
     expect(fb).toEqual([
       { type: 'perfect_parry', heatDelta: 0, setHeat: SPLICE_PARRY_SET_HEAT },
-      { type: 'hit', actionType: 'overload', damage: 67.5, hpDamage: 67.5, isCrit: true, isRanged: true },
+      { type: 'hit', actionType: 'overload', damage: expectedDmg, hpDamage: expectedDmg, isCrit: true, isRanged: true },
     ]);
     expect(b.zombie.hp).toBe(ZOMBIE_MAX_HP);
-    expect(b.enemy.hp).toBe(PENITENT_MAX_HP - 67.5);
+    expect(b.enemy.hp).toBe(PENITENT_MAX_HP - expectedDmg);
     expect(b.enemy.phase).toBe('stunned');
     expect(b.enemy.phaseDurationMs).toBe(PARRY_STUN_MS);
     expect(b.enemy.phaseElapsedMs).toBe(0);
@@ -1873,18 +1883,19 @@ describe('M3-T2 G-23 charged_iron_maiden', () => {
 
   it('49. the free overload strips the shield first and a broken shield starts the heal cycle without a shatter stun', () => {
     const b = windupWave2('charged_iron_maiden');
+    const expectedDmg = OVERLOAD_BASE_DAMAGE * PARRY_VULN_MULT;
     const fb = tickBattle(b, SHIELD_KNIGHT_WINDUP_MS, PARRY_Z, 4300);
-    expect(fb[1]).toMatchObject({ type: 'hit', actionType: 'overload', damage: 67.5, hpDamage: 0 });
-    expect(b.enemy.shield).toBe(SHIELD_KNIGHT_SHIELD - 67.5);
+    expect(fb[1]).toMatchObject({ type: 'hit', actionType: 'overload', damage: expectedDmg, hpDamage: 0 });
+    expect(b.enemy.shield).toBe(SHIELD_KNIGHT_SHIELD - expectedDmg);
     expect(b.enemy.hp).toBe(SHIELD_KNIGHT_MAX_HP);
     expect(b.healCooldownMs).toBeNull();
 
     const broken = windupWave2('charged_iron_maiden');
     broken.enemy.shield = 50;
     const bfb = tickBattle(broken, SHIELD_KNIGHT_WINDUP_MS, PARRY_Z, 4300);
-    expect(bfb[1]).toMatchObject({ type: 'hit', actionType: 'overload', damage: 67.5, hpDamage: 17.5 });
+    expect(bfb[1]).toMatchObject({ type: 'hit', actionType: 'overload', damage: expectedDmg, hpDamage: expectedDmg - 50 });
     expect(broken.enemy.shield).toBe(0);
-    expect(broken.enemy.hp).toBe(SHIELD_KNIGHT_MAX_HP - 17.5);
+    expect(broken.enemy.hp).toBe(SHIELD_KNIGHT_MAX_HP - (expectedDmg - 50));
     expect(broken.healCooldownMs).toBe(SHIELD_KNIGHT_HEAL_INTERVAL_MS);
     expect(broken.enemy.phase).toBe('stunned');
     expect(broken.enemy.phaseDurationMs).toBe(PARRY_STUN_MS);
@@ -1892,25 +1903,27 @@ describe('M3-T2 G-23 charged_iron_maiden', () => {
 
   it('50. during burnout the parry carries no heat setting but the free overload still fires', () => {
     const b = windupWave1('charged_iron_maiden');
+    const expectedDmg = OVERLOAD_BASE_DAMAGE * PARRY_VULN_MULT;
     const fb = tickBattle(b, PENITENT_WINDUP_MS, { ...PARRY_Z, burnoutActive: true }, 4300);
     expect(fb).toEqual([
       { type: 'perfect_parry', heatDelta: -PARRY_HEAT_REDUCE },
-      { type: 'hit', actionType: 'overload', damage: 67.5, hpDamage: 67.5, isCrit: true, isRanged: true },
+      { type: 'hit', actionType: 'overload', damage: expectedDmg, hpDamage: expectedDmg, isCrit: true, isRanged: true },
     ]);
   });
 
   it('51. executioner parry advances the combo and a killing free overload drafts or ends the run in the same tick', () => {
     const boss = windupWave3('charged_iron_maiden');
+    const expectedDmg = OVERLOAD_BASE_DAMAGE * PARRY_VULN_MULT;
     const fb = tickBattle(boss, EXECUTIONER_MELEE_WINDUP_MS, PARRY_Z, 900);
     expect(fb.map((f) => f.type)).toEqual(['perfect_parry', 'hit']);
     expect(boss.enemy.comboPatternIdx).toBe(1);
-    expect(boss.enemy.hp).toBe(EXECUTIONER_MAX_HP - 67.5);
+    expect(boss.enemy.hp).toBe(EXECUTIONER_MAX_HP - expectedDmg);
 
     const killW1 = windupWave1('charged_iron_maiden');
     killW1.enemy.hp = 50;
     const kfb = tickBattle(killW1, PENITENT_WINDUP_MS + 3000, PARRY_Z, 4300);
     expect(kfb.map((f) => f.type)).toEqual(['perfect_parry', 'hit', 'wave_cleared']);
-    expect(kfb[1]).toMatchObject({ damage: 67.5, hpDamage: 50 });
+    expect(kfb[1]).toMatchObject({ damage: expectedDmg, hpDamage: 50 });
     expect(isDrafting(killW1)).toBe(true);
     expect(killW1.enemy.phaseElapsedMs).toBe(0);
 
@@ -2024,7 +2037,11 @@ describe('M3-T2 splice pairs', () => {
   it('59. charged_iron_maiden + superconduct_oil: the free overload takes no high-heat bonus', () => {
     const b = windupWave1('charged_iron_maiden', 'superconduct_oil');
     const fb = tickBattle(b, PENITENT_WINDUP_MS, { x: 100, isParrying: true, heat: 0.9 }, 4300);
-    expect(fb[1]).toMatchObject({ type: 'hit', actionType: 'overload', damage: 67.5 });
+    expect(fb[1]).toMatchObject({
+      type: 'hit',
+      actionType: 'overload',
+      damage: OVERLOAD_BASE_DAMAGE * PARRY_VULN_MULT,
+    });
   });
 
   it('60. charged_iron_maiden + barbed_soul_hook: the free overload does not heal; maiden + boots: a parry is not a dodge', () => {

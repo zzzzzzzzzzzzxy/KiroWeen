@@ -5,45 +5,45 @@ export const ENEMY_MOVE_SPEED_PX_S = 60;
 
 export const ZOMBIE_MAX_HP = 100;
 
-export const PENITENT_MAX_HP = 200;
+export const PENITENT_MAX_HP = 260;
 export const PENITENT_SHIELD = 0;
-export const PENITENT_MELEE_DAMAGE = 15;
-export const PENITENT_WINDUP_MS = 800;
-export const PENITENT_ATTACK_INTERVAL_MS = 3500;
+export const PENITENT_MELEE_DAMAGE = 18;
+export const PENITENT_WINDUP_MS = 750;
+export const PENITENT_ATTACK_INTERVAL_MS = 2800;
 
-export const SHIELD_KNIGHT_MAX_HP = 380;
-export const SHIELD_KNIGHT_SHIELD = 100;
-export const SHIELD_KNIGHT_MELEE_DAMAGE = 18;
-export const SHIELD_KNIGHT_WINDUP_MS = 800;
-export const SHIELD_KNIGHT_ATTACK_INTERVAL_MS = 3500;
-export const SHIELD_KNIGHT_HEAL_INTERVAL_MS = 5000;
+export const SHIELD_KNIGHT_MAX_HP = 460;
+export const SHIELD_KNIGHT_SHIELD = 120;
+export const SHIELD_KNIGHT_MELEE_DAMAGE = 22;
+export const SHIELD_KNIGHT_WINDUP_MS = 750;
+export const SHIELD_KNIGHT_ATTACK_INTERVAL_MS = 2800;
+export const SHIELD_KNIGHT_HEAL_INTERVAL_MS = 4200;
 export const SHIELD_KNIGHT_HEAL_DURATION_MS = 2500;
-export const SHIELD_KNIGHT_HEAL_PER_S = 20;
+export const SHIELD_KNIGHT_HEAL_PER_S = 25;
 export const SHIELD_KNIGHT_HEAL_INTERRUPT_DMG = 40;
 
-export const EXECUTIONER_MAX_HP = 750;
+export const EXECUTIONER_MAX_HP = 850;
 export const EXECUTIONER_SHIELD = 0;
-export const EXECUTIONER_MELEE_DAMAGE = 18;
-export const EXECUTIONER_MELEE_WINDUP_MS = 700;
+export const EXECUTIONER_MELEE_DAMAGE = 22;
+export const EXECUTIONER_MELEE_WINDUP_MS = 650;
 export const EXECUTIONER_ATTACK_INTERVAL_MS = 0;
 export const EXECUTIONER_MELEE_COMBO_COUNT = 2;
 export const EXECUTIONER_AOE_HALF_WIDTH_PX = 70;
 export const EXECUTIONER_AOE_WINDUP_MS = 1000;
-export const EXECUTIONER_AOE_DAMAGE = 35;
-export const EXECUTIONER_VULNERABLE_MS = 2500;
+export const EXECUTIONER_AOE_DAMAGE = 38;
+export const EXECUTIONER_VULNERABLE_MS = 2200;
 export const EXECUTIONER_VULN_MULT = 1.25;
 
 export const DEFLECT_DAMAGE = 1;
-export const SHATTER_STUN_MS = 800;
+export const SHATTER_STUN_MS = 750;
 
-export const PARRY_STUN_MS = 1500;
+export const PARRY_STUN_MS = 1350;
 export const PARRY_VULN_MULT = 1.5;
 export const PARRY_HEAT_REDUCE = 0.30;
 
-export const OVERLOAD_STUN_MS = 1000;
+export const OVERLOAD_STUN_MS = 900;
 
 export const SPLICE_CHOICE_COUNT = 3;
-export const SPLICE_HEAL_HP = 30;
+export const SPLICE_HEAL_HP = 25;
 export const SPLICE_RIP_DAMAGE_MULT = 2.0;
 export const SPLICE_RIP_HEAL_HP = 12;
 export const SPLICE_BACKSTEP_MULT = 1.8;

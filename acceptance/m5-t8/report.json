@@ -1,0 +1,24 @@
+{
+  "status": "passed",
+  "durationSec": 9.38,
+  "desktopWheel": {
+    "wiggleSpanFrames": 0.3755,
+    "wiggleHpDrop": 37,
+    "wheelCapMaxStepRad": 0.32,
+    "wheelInertiaTailDeltaRad": 0.0,
+    "releasedAfterIdle": true,
+    "screenshot": "desktop-gameplay.png"
+  },
+  "mobileTouch": {
+    "discRadiusPx": 162.84,
+    "fineRatio": 1.0,
+    "sweepRatio": 1.9333,
+    "sweepTotalRevs": 1.293,
+    "screenshot": "mobile-gameplay.png"
+  },
+  "difficulty": {
+    "wave1EnemyMaxHp": 260,
+    "burnoutActive": true,
+    "burnoutRemainingMs": 1626.0
+  }
+}

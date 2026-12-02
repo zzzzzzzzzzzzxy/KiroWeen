@@ -12,7 +12,9 @@ from typing import Any, Iterator
 
 from .actions import (
     RAD_PER_FRAME,
+    FastPointer as _BaseFastPointer,
     PointerDriver,
+    fast_advance as _actions_fast_advance,
     perform_reverse_draw,
     pick_draft_card,
 )
@@ -65,83 +67,16 @@ def step(name: str) -> Iterator[None]:
 
 
 def fast_advance(session: TestSession, ms: float) -> None:
-    rem = int(round(ms))
-    if rem <= 0:
-        return
-    if not session.use_clock:
-        session.step(rem)
-        return
-    while rem > 0:
-        chunk = min(48, rem)
-        session.page.clock.fast_forward(chunk)
-        rem -= chunk
+    _actions_fast_advance(session, ms)
 
 
-class FastPointer:
-    def __init__(self, session: TestSession, snap: dict[str, Any] | None = None) -> None:
-        self.session = session
-        self.drv = PointerDriver(session)
-        s = snap or session.snapshot()
-        self.cx = float(s["disc"]["cx"])
-        self.cy = float(s["disc"]["cy"])
-        self.r = float(s["disc"]["R"])
-        self.w = float(s["viewport"]["w"])
-        self.x = self.cx
-        self.y = self.cy
-        self.is_down = False
-
-    def down(self, x: float, y: float) -> None:
-        self.drv.down(x, y)
-        fast_advance(self.session, 16)
-        self.x = self.drv.x
-        self.y = self.drv.y
-        self.is_down = True
-
-    def move(self, x: float, y: float) -> None:
-        self.drv.move(x, y)
-        self.x = self.drv.x
-        self.y = self.drv.y
-
+class FastPointer(_BaseFastPointer):
     def up(self) -> None:
-        if not self.is_down or _timed_out:
+        if _timed_out:
             self.is_down = False
             self.drv.is_down = False
             return
-        self.drv.up()
-        fast_advance(self.session, 16)
-        self.is_down = False
-
-    def drag_frames(
-        self,
-        d_frames: float,
-        step_ms: int = 40,
-        keep_grabbed: bool = True,
-    ) -> None:
-        dx = d_frames * RAD_PER_FRAME * 0.45 * self.r
-        margin = 16.0
-        target_y = self.cy
-        rem = dx
-        if not self.is_down:
-            start_x = ((self.w - margin) if dx < 0 else margin) if abs(dx) > self.w * 0.3 else self.cx
-            self.down(start_x, target_y)
-        while abs(rem) > 0.25:
-            lo = margin - self.x
-            hi = (self.w - margin) - self.x
-            if (rem < 0 and self.x + rem < margin) or (rem > 0 and self.x + rem > self.w - margin):
-                if (rem < 0 and abs(lo) >= 24.0) or (rem > 0 and abs(hi) >= 24.0):
-                    part = lo if rem < 0 else hi
-                    self.move(self.x + part, target_y)
-                    fast_advance(self.session, step_ms)
-                    rem -= part
-                self.up()
-                regrab_x = (self.w - margin) if rem < 0 else margin
-                self.down(regrab_x, target_y)
-                continue
-            self.move(self.x + rem, target_y)
-            fast_advance(self.session, step_ms)
-            rem = 0.0
-        if not keep_grabbed:
-            self.up()
+        super().up()
 
 
 def fast_scrub_to_T(
@@ -224,6 +159,20 @@ def fast_clear_wave(session: TestSession, max_loops: int = 90) -> dict[str, Any]
         if enemy is None:
             fast_advance(session, 32)
             continue
+        if enemy["id"] == "executioner" and enemy["phase"] == "idle_ready":
+            drv = fast_scrub_to_T(session, 5.5, direction="shortest", keep_grabbed=True, step_ms=24)
+            for _ in range(25):
+                cur_s = session.snapshot()
+                cur_en = cur_s.get("enemy")
+                if (
+                    cur_s["runPhase"] != "playing"
+                    or not cur_en
+                    or cur_en["phase"] in ("stunned", "windup_aoe", "vulnerable", "approaching")
+                ):
+                    break
+                fast_advance(session, 64)
+            drv.up()
+            continue
         if enemy["phase"] == "windup_melee":
             rem = enemy["phaseDurationMs"] - enemy["phaseElapsedMs"]
             drv = fast_scrub_to_T(session, 5.5, direction="shortest", keep_grabbed=True, step_ms=32)
@@ -276,13 +225,28 @@ def fast_clear_wave(session: TestSession, max_loops: int = 90) -> dict[str, Any]
             drv.drag_frames(1.4, step_ms=32, keep_grabbed=True)
             drv.drag_frames(-1.9, step_ms=32, keep_grabbed=False)
             continue
-        if snap["heat"] >= 0.76 and snap["heat"] < snap["maxHeat"]:
-            drv = fast_scrub_to_T(session, 8.75, direction="cw", keep_grabbed=True, step_ms=32)
-            drv.drag_frames(0.55, step_ms=40, keep_grabbed=False)
+        if snap["heat"] >= 0.755 and snap["heat"] < snap["maxHeat"]:
+            cur_t_mod = snap["T"] % 12.0
+            if 7.0 <= cur_t_mod < 9.0 or snap["heat"] < 0.78:
+                drv = fast_scrub_to_T(session, 8.75, direction="cw", keep_grabbed=True, step_ms=32)
+                drv.drag_frames(0.55, step_ms=40, keep_grabbed=False)
+            else:
+                fast_advance(session, 280)
             continue
         drv = fast_scrub_to_T(session, 5.95, direction="shortest", keep_grabbed=True, step_ms=32)
         for _ in range(2):
             drv.drag_frames(2.25, step_ms=32, keep_grabbed=True)
+            mid = session.snapshot()
+            en_mid = mid.get("enemy")
+            if (
+                mid["runPhase"] != "playing"
+                or mid["burnoutRemainingMs"] > 0
+                or (en_mid and en_mid["phase"] in ("windup_melee", "windup_aoe"))
+            ):
+                break
+            if mid["heat"] >= 0.755 and mid["heat"] < mid["maxHeat"]:
+                fast_scrub_to_T(session, 9.25, direction="cw", keep_grabbed=True, step_ms=32, ptr=drv)
+                break
             drv.drag_frames(-2.25, step_ms=32, keep_grabbed=True)
             cur = session.snapshot()
             en = cur.get("enemy")
@@ -291,9 +255,6 @@ def fast_clear_wave(session: TestSession, max_loops: int = 90) -> dict[str, Any]
                 or cur["burnoutRemainingMs"] > 0
                 or (en and en["phase"] in ("windup_melee", "windup_aoe"))
             ):
-                break
-            if cur["heat"] >= 0.76 and cur["heat"] < cur["maxHeat"]:
-                drv.drag_frames(3.3, step_ms=32, keep_grabbed=True)
                 break
         drv.up()
     return session.snapshot()
@@ -367,42 +328,62 @@ def wait_for_windup_and_parry(
     outdir: Path,
     shots: dict[str, str],
 ) -> dict[str, Any]:
+    snap0 = session.snapshot()
+    en0 = snap0["enemy"]
+    if en0 and en0["x"] - snap0["zombie"]["x"] > en0["attackRangePx"] - 8.0:
+        fast_march_into_range(session, margin=10.0, max_turns=3)
+    drv = fast_scrub_to_T(session, 5.5, direction="shortest", keep_grabbed=True, step_ms=24)
     windup_snap: dict[str, Any] | None = None
     for _ in range(180):
         snap = session.snapshot()
         if snap["runPhase"] != "playing":
+            drv.up()
             raise AssertionError(f"{viewport}: unexpected runPhase={snap['runPhase']} waiting for {enemy_id} windup")
         en = snap["enemy"]
         if en["id"] != enemy_id:
+            drv.up()
             raise AssertionError(f"{viewport}: expected enemy {enemy_id}, got {en['id']}")
         if en["phase"] in ("windup_melee", "windup_aoe"):
             dur = max(1.0, float(en["phaseDurationMs"]))
-            if float(en["phaseElapsedMs"]) >= dur * 0.45:
+            if float(en["phaseElapsedMs"]) >= dur * 0.15:
                 windup_snap = snap
                 break
         if en["phase"] == "approaching" and en["x"] - snap["zombie"]["x"] > en["attackRangePx"] - 8.0:
+            drv.up()
             fast_march_into_range(session, margin=10.0, max_turns=2)
+            drv = fast_scrub_to_T(session, 5.5, direction="shortest", keep_grabbed=True, step_ms=24)
             continue
-        fast_advance(session, 80)
+        fast_advance(session, 60)
 
     if windup_snap is None:
+        drv.up()
         raise AssertionError(f"{viewport}: {enemy_id} never entered windup_melee/windup_aoe")
     if windup_snap["enemyPose"]["id"] != "windup":
+        drv.up()
         raise AssertionError(f"{viewport}: {enemy_id} windup enemyPose={windup_snap['enemyPose']}")
-    wp_path = str(outdir / f"pose-{enemy_id}-windup-{viewport}.png")
-    session.page.screenshot(path=wp_path)
-    shots[f"{enemy_id}_windup"] = wp_path
 
     if windup_snap["enemy"]["phase"] == "windup_aoe":
-        drv = fast_scrub_to_T(session, 4.8, direction="shortest", keep_grabbed=True, step_ms=32)
+        wp_path = str(outdir / f"pose-{enemy_id}-windup-{viewport}.png")
+        session.page.screenshot(path=wp_path)
+        shots[f"{enemy_id}_windup"] = wp_path
+        fast_scrub_to_T(session, 4.8, direction="shortest", keep_grabbed=True, step_ms=32, ptr=drv)
         drv.drag_frames(-4.6, step_ms=32, keep_grabbed=False)
-        fast_advance(session, 800)
         stunned_snap = session.snapshot()
+        for _ in range(30):
+            if stunned_snap["enemyPose"]["id"] == "stunned":
+                break
+            fast_advance(session, 64)
+            stunned_snap = session.snapshot()
     else:
-        rem = max(0, int(round(windup_snap["enemy"]["phaseDurationMs"] - windup_snap["enemy"]["phaseElapsedMs"])))
-        drv = fast_scrub_to_T(session, 5.5, direction="shortest", keep_grabbed=True, step_ms=32)
-        fast_advance(session, rem + 80)
+        wp_path = str(outdir / f"pose-{enemy_id}-windup-{viewport}.png")
+        session.page.screenshot(path=wp_path)
+        shots[f"{enemy_id}_windup"] = wp_path
         stunned_snap = session.snapshot()
+        for _ in range(30):
+            if stunned_snap["enemyPose"]["id"] == "stunned":
+                break
+            fast_advance(session, 64)
+            stunned_snap = session.snapshot()
         drv.up()
 
     if stunned_snap["enemyPose"]["id"] != "stunned":
@@ -561,7 +542,7 @@ def run_viewport(viewport: str, outdir: Path) -> dict[str, Any]:
             ex_poses = wait_for_windup_and_parry(session, viewport, "executioner", outdir, shots)
 
         with step(f"{viewport}: victory pose and restart sequence (no return to title)"):
-            snap_end = fast_clear_wave(session, max_loops=140)
+            snap_end = fast_clear_wave(session, max_loops=180)
             if snap_end["runPhase"] != "victory":
                 raise AssertionError(f"{viewport}: expected victory, got {snap_end['runPhase']}")
             fast_advance(session, 220)

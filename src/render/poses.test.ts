@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EnemyPhase } from '../combat/enemy';
+import { BURNOUT_MS } from '../config';
 import { createGameState } from '../core/game-state';
 import { POSE_STYLE } from '../tuning';
 import {
@@ -223,10 +224,15 @@ describe('poses: zombie four special poses plus 12-frame walk', () => {
       heatState: Object.freeze({
         heat: 1,
         maxHeat: 1,
-        burnoutUntilMs: 2500,
+        burnoutUntilMs: 1000 + BURNOUT_MS,
       }),
     });
-    const burnoutPose = computeZombiePose(burnoutState, 'playing', 'ongoing', 1750);
+    const burnoutPose = computeZombiePose(
+      burnoutState,
+      'playing',
+      'ongoing',
+      1000 + BURNOUT_MS / 2,
+    );
     expect(burnoutPose.id).toBe('burnout');
     expect(burnoutPose.progress).toBeCloseTo(0.5);
 

@@ -1,7 +1,7 @@
 {
   "status": "passed",
-  "startedAt": "2026-12-02T06:56:29.729115+00:00",
-  "durationSec": 666.99,
+  "startedAt": "2026-12-02T19:00:54.973793+00:00",
+  "durationSec": 861.68,
   "timeouts": {
     "stepSec": 60,
     "scriptSec": 300,
@@ -16,7 +16,7 @@
       "name": "main_flow",
       "viewport": "desktop",
       "status": "passed",
-      "durationSec": 14.52,
+      "durationSec": 20.08,
       "error": null,
       "screenshots": [
         "main-draft1-desktop.png",
@@ -26,27 +26,27 @@
       ],
       "details": {
         "pickedSplices": [
-          "double_edge_saw",
-          "superconduct_oil"
+          "superconduct_oil",
+          "double_edge_saw"
         ],
         "stats": {
-          "elapsedActiveMs": 11425,
-          "maxStreak": 71,
+          "elapsedActiveMs": 15209,
+          "maxStreak": 66,
           "parries": 3,
-          "rips": 18,
-          "overloads": 3,
+          "rips": 17,
+          "overloads": 5,
           "creditShown": true,
           "restartUnlocked": true
         },
         "creditShown": true,
-        "secondRunElapsedMs": 1120
+        "secondRunElapsedMs": 1136
       }
     },
     {
       "name": "defeat",
       "viewport": "desktop",
       "status": "passed",
-      "durationSec": 19.85,
+      "durationSec": 16.07,
       "error": null,
       "screenshots": [
         "defeat-desktop.png"
@@ -54,7 +54,7 @@
       "details": {
         "wave": 1,
         "zombieHp": 0,
-        "elapsedActiveMs": 31987,
+        "elapsedActiveMs": 23497,
         "creditShown": true
       }
     },
@@ -62,7 +62,7 @@
       "name": "mute_all",
       "viewport": "desktop",
       "status": "passed",
-      "durationSec": 5.3,
+      "durationSec": 5.47,
       "error": null,
       "screenshots": [
         "mute-muted-desktop.png",
@@ -71,22 +71,22 @@
       "details": {
         "unmutedPeakMaxDbfs": -3.904,
         "mutedAllSilent": true,
-        "resumedPeakMaxDbfs": -1.241
+        "resumedPeakMaxDbfs": -1.308
       }
     },
     {
       "name": "burnout_recovery",
       "viewport": "desktop",
       "status": "passed",
-      "durationSec": 3.21,
+      "durationSec": 4.65,
       "error": null,
       "screenshots": [
         "burnout-active-desktop.png",
         "burnout-recovered-desktop.png"
       ],
       "details": {
-        "smokeParticlesDuringBurnout": 13,
-        "movedDuringBurnoutPx": 75.07,
+        "smokeParticlesDuringBurnout": 3,
+        "movedDuringBurnoutPx": 39.37,
         "recoveredSlashDamage": 12
       }
     },
@@ -94,7 +94,7 @@
       "name": "title_and_tutorial_skip",
       "viewport": "desktop",
       "status": "passed",
-      "durationSec": 1.28,
+      "durationSec": 1.63,
       "error": null,
       "screenshots": [
         "title-desktop.png",
@@ -105,14 +105,14 @@
         "titleFrozen": true,
         "initialTutorialStep": "scratch",
         "tutorialSkipped": true,
-        "elapsedAfterSkipMs": 543
+        "elapsedAfterSkipMs": 544
       }
     },
     {
       "name": "main_flow",
       "viewport": "mobile",
       "status": "passed",
-      "durationSec": 22.15,
+      "durationSec": 42.96,
       "error": null,
       "screenshots": [
         "main-draft1-mobile.png",
@@ -122,27 +122,27 @@
       ],
       "details": {
         "pickedSplices": [
-          "double_edge_saw",
-          "superconduct_oil"
+          "barbed_soul_hook",
+          "double_edge_saw"
         ],
         "stats": {
-          "elapsedActiveMs": 14104,
-          "maxStreak": 59,
+          "elapsedActiveMs": 24491,
+          "maxStreak": 13,
           "parries": 3,
-          "rips": 15,
+          "rips": 17,
           "overloads": 2,
           "creditShown": true,
           "restartUnlocked": true
         },
         "creditShown": true,
-        "secondRunElapsedMs": 1150
+        "secondRunElapsedMs": 1149
       }
     },
     {
       "name": "defeat",
       "viewport": "mobile",
       "status": "passed",
-      "durationSec": 26.14,
+      "durationSec": 23.06,
       "error": null,
       "screenshots": [
         "defeat-mobile.png"
@@ -150,7 +150,7 @@
       "details": {
         "wave": 1,
         "zombieHp": 0,
-        "elapsedActiveMs": 30889,
+        "elapsedActiveMs": 22282,
         "creditShown": true
       }
     },
@@ -158,7 +158,7 @@
       "name": "mute_all",
       "viewport": "mobile",
       "status": "passed",
-      "durationSec": 8.58,
+      "durationSec": 10.19,
       "error": null,
       "screenshots": [
         "mute-muted-mobile.png",
@@ -167,22 +167,22 @@
       "details": {
         "unmutedPeakMaxDbfs": -3.904,
         "mutedAllSilent": true,
-        "resumedPeakMaxDbfs": -1.226
+        "resumedPeakMaxDbfs": -1.593
       }
     },
     {
       "name": "burnout_recovery",
       "viewport": "mobile",
       "status": "passed",
-      "durationSec": 6.05,
+      "durationSec": 10.07,
       "error": null,
       "screenshots": [
         "burnout-active-mobile.png",
         "burnout-recovered-mobile.png"
       ],
       "details": {
-        "smokeParticlesDuringBurnout": 14,
-        "movedDuringBurnoutPx": 20.59,
+        "smokeParticlesDuringBurnout": 4,
+        "movedDuringBurnoutPx": 18.51,
         "recoveredSlashDamage": 12
       }
     },
@@ -190,7 +190,7 @@
       "name": "title_and_tutorial_skip",
       "viewport": "mobile",
       "status": "passed",
-      "durationSec": 2.25,
+      "durationSec": 2.6,
       "error": null,
       "screenshots": [
         "title-mobile.png",
@@ -201,7 +201,7 @@
         "titleFrozen": true,
         "initialTutorialStep": "scratch",
         "tutorialSkipped": true,
-        "elapsedAfterSkipMs": 631
+        "elapsedAfterSkipMs": 661
       }
     }
   ],
@@ -210,7 +210,7 @@
       "name": "screenshots_m3_t3",
       "module": "tests.e2e.screenshots_m3_t3",
       "status": "passed",
-      "durationSec": 67.98,
+      "durationSec": 104.72,
       "returncode": 0,
       "error": null
     },
@@ -218,7 +218,7 @@
       "name": "sfx_m4_t4",
       "module": "tests.e2e.sfx_m4_t4",
       "status": "passed",
-      "durationSec": 31.56,
+      "durationSec": 31.77,
       "returncode": 0,
       "error": null
     },
@@ -226,7 +226,7 @@
       "name": "vfx_m4_t5",
       "module": "tests.e2e.vfx_m4_t5",
       "status": "passed",
-      "durationSec": 124.26,
+      "durationSec": 131.38,
       "returncode": 0,
       "error": null
     },
@@ -234,7 +234,7 @@
       "name": "restart_m4_t6",
       "module": "tests.e2e.restart_m4_t6",
       "status": "passed",
-      "durationSec": 94.64,
+      "durationSec": 89.96,
       "returncode": 0,
       "error": null
     },
@@ -242,7 +242,7 @@
       "name": "clip_m5_t3",
       "module": "tests.e2e.clip_m5_t3",
       "status": "passed",
-      "durationSec": 16.8,
+      "durationSec": 17.25,
       "returncode": 0,
       "error": null
     },
@@ -250,7 +250,7 @@
       "name": "model_m5_t4",
       "module": "tests.e2e.model_m5_t4",
       "status": "passed",
-      "durationSec": 54.8,
+      "durationSec": 99.73,
       "returncode": 0,
       "error": null
     },
@@ -258,7 +258,7 @@
       "name": "backdrop_m5_t5",
       "module": "tests.e2e.backdrop_m5_t5",
       "status": "passed",
-      "durationSec": 54.34,
+      "durationSec": 104.24,
       "returncode": 0,
       "error": null
     },
@@ -266,7 +266,15 @@
       "name": "content_m5_t6",
       "module": "tests.e2e.content_m5_t6",
       "status": "passed",
-      "durationSec": 112.46,
+      "durationSec": 133.8,
+      "returncode": 0,
+      "error": null
+    },
+    {
+      "name": "feel_m5_t8",
+      "module": "tests.e2e.feel_m5_t8",
+      "status": "passed",
+      "durationSec": 11.19,
       "returncode": 0,
       "error": null
     }
@@ -275,8 +283,8 @@
     "flowsTotal": 10,
     "flowsPassed": 10,
     "flowsFailed": 0,
-    "scriptsTotal": 8,
-    "scriptsPassed": 8,
+    "scriptsTotal": 9,
+    "scriptsPassed": 9,
     "scriptsFailed": 0
   }
 }

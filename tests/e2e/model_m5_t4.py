@@ -16,7 +16,9 @@ from typing import Any, Iterator
 
 from .actions import (
     RAD_PER_FRAME,
+    FastPointer as _BaseFastPointer,
     PointerDriver,
+    fast_advance as _actions_fast_advance,
     perform_chainsaw,
     pick_draft_card,
     start_run,
@@ -60,87 +62,16 @@ def _safe_close_session(session: TestSession) -> None:
 
 
 def fast_advance(session: TestSession, ms: float) -> None:
-    rem = int(round(ms))
-    if rem <= 0:
-        return
-    if not session.use_clock:
-        session.step(rem)
-        return
-    while rem > 0:
-        chunk = min(48, rem)
-        session.page.clock.fast_forward(chunk)
-        rem -= chunk
+    _actions_fast_advance(session, ms)
 
 
-class FastPointer:
-    def __init__(self, session: TestSession, snap: dict[str, Any] | None = None) -> None:
-        self.session = session
-        self.drv = PointerDriver(session)
-        s = snap or session.snapshot()
-        self.cx = float(s["disc"]["cx"])
-        self.cy = float(s["disc"]["cy"])
-        self.r = float(s["disc"]["R"])
-        self.w = float(s["viewport"]["w"])
-        self.x = self.cx
-        self.y = self.cy
-        self.is_down = False
-
-    def down(self, x: float, y: float) -> None:
-        self.drv.down(x, y)
-        fast_advance(self.session, 16)
-        self.x = self.drv.x
-        self.y = self.drv.y
-        self.is_down = True
-
-    def move(self, x: float, y: float) -> None:
-        self.drv.move(x, y)
-        self.x = self.drv.x
-        self.y = self.drv.y
-
+class FastPointer(_BaseFastPointer):
     def up(self) -> None:
-        if not self.is_down or _timed_out:
+        if _timed_out:
             self.is_down = False
             self.drv.is_down = False
             return
-        self.drv.up()
-        fast_advance(self.session, 16)
-        self.is_down = False
-
-    def drag_frames(
-        self,
-        d_frames: float,
-        step_ms: int = 40,
-        y_offset: float = 0.0,
-        keep_grabbed: bool = True,
-    ) -> None:
-        dx = d_frames * RAD_PER_FRAME * 0.45 * self.r
-        margin = 16.0
-        target_y = self.cy + y_offset * self.r
-        rem = dx
-        if not self.is_down:
-            if abs(dx) > self.w * 0.3:
-                start_x = (self.w - margin) if dx < 0 else margin
-            else:
-                start_x = self.cx
-            self.down(start_x, target_y)
-        while abs(rem) > 0.25:
-            lo = margin - self.x
-            hi = (self.w - margin) - self.x
-            if (rem < 0 and self.x + rem < margin) or (rem > 0 and self.x + rem > self.w - margin):
-                if (rem < 0 and abs(lo) >= 24.0) or (rem > 0 and abs(hi) >= 24.0):
-                    part = lo if rem < 0 else hi
-                    self.move(self.x + part, target_y)
-                    fast_advance(self.session, step_ms)
-                    rem -= part
-                self.up()
-                regrab_x = (self.w - margin) if rem < 0 else margin
-                self.down(regrab_x, target_y)
-                continue
-            self.move(self.x + rem, target_y)
-            fast_advance(self.session, step_ms)
-            rem = 0.0
-        if not keep_grabbed:
-            self.up()
+        super().up()
 
 
 def fast_scrub_to_T(
@@ -265,19 +196,26 @@ def fast_clear_wave(session: TestSession, max_loops: int = 28) -> dict[str, Any]
             snap = session.snapshot()
             if snap["runPhase"] != "playing":
                 return snap
-        if snap["heat"] >= 0.76 and snap["heat"] < snap["maxHeat"]:
-            drv = fast_scrub_to_T(session, 8.75, direction="cw", keep_grabbed=True, step_ms=32)
-            drv.drag_frames(0.55, step_ms=40, keep_grabbed=False)
+        if snap["heat"] >= 0.755 and snap["heat"] < snap["maxHeat"]:
+            cur_t_mod = snap["T"] % 12.0
+            if 7.0 <= cur_t_mod < 9.0 or snap["heat"] < 0.78:
+                drv = fast_scrub_to_T(session, 8.75, direction="cw", keep_grabbed=True, step_ms=32)
+                drv.drag_frames(0.55, step_ms=40, keep_grabbed=False)
+            else:
+                fast_advance(session, 280)
             continue
         drv = fast_scrub_to_T(session, 5.95, direction="shortest", keep_grabbed=True, step_ms=32)
         for _ in range(2):
             drv.drag_frames(2.25, step_ms=40, keep_grabbed=True)
+            mid = session.snapshot()
+            if mid["runPhase"] != "playing" or mid["burnoutRemainingMs"] > 0:
+                break
+            if mid["heat"] >= 0.755 and mid["heat"] < mid["maxHeat"]:
+                fast_scrub_to_T(session, 9.25, direction="cw", keep_grabbed=True, step_ms=32, ptr=drv)
+                break
             drv.drag_frames(-2.25, step_ms=40, keep_grabbed=True)
             cur = session.snapshot()
             if cur["runPhase"] != "playing" or cur["burnoutRemainingMs"] > 0:
-                break
-            if cur["heat"] >= 0.76 and cur["heat"] < cur["maxHeat"]:
-                drv.drag_frames(3.3, step_ms=40, keep_grabbed=True)
                 break
         drv.up()
     return session.snapshot()
@@ -466,7 +404,7 @@ def capture_entity_shots(
                         "(payload) => window.__nj.inject(payload)",
                         {"feedbacks": [RIP_FLASH_HIT], "actions": []},
                     )
-                    session.step(16)
+                    session.step(32)
                     snap = session.snapshot()
                     assert_layout_clean(session, snap)
                     flash_info = session.page.evaluate(
@@ -505,37 +443,55 @@ def capture_entity_shots(
                     }
                 finally:
                     session.page.clock.resume()
-                fast_advance(session, 200)
 
             with step(f"{viewport}: status vulnerable"):
                 snap = session.snapshot()
-                engage_margin = snap["enemy"]["attackRangePx"] * 0.25
-                fast_march_into_range(session, margin=engage_margin, max_turns=6)
+                en0 = snap["enemy"]
+                if en0["x"] - snap["zombie"]["x"] > en0["attackRangePx"] - 2.0:
+                    engage_margin = en0["attackRangePx"] * 0.25
+                    fast_march_into_range(session, margin=engage_margin, max_turns=6)
                 drv = fast_scrub_to_T(session, 5.5, direction="shortest", keep_grabbed=True, step_ms=32)
-                for _ in range(30):
+                vuln_trace: list[tuple[Any, ...]] = []
+                for step_idx in range(60):
                     snap = session.snapshot()
+                    if snap["runPhase"] != "playing":
+                        raise AssertionError(
+                            f"{viewport}: run ended early in status vulnerable ({snap['runPhase']}) hp={snap['zombie']['hp']} trace={vuln_trace[-10:]}"
+                        )
                     en = snap["enemy"]
                     phase = en["phase"]
-                    if phase in ("windup_aoe", "vulnerable"):
+                    vuln_trace.append((
+                        step_idx,
+                        phase,
+                        en.get("comboPatternIdx"),
+                        round(en["phaseElapsedMs"]),
+                        round(en["phaseDurationMs"]),
+                        snap["isParrying"],
+                        snap["zombie"]["hp"],
+                        round(en["x"] - snap["zombie"]["x"], 1),
+                    ))
+                    if phase == "vulnerable":
                         break
+                    if phase == "windup_aoe":
+                        drv.drag_frames(-5.3, step_ms=32, keep_grabbed=True)
+                        en_aoe = session.snapshot()["enemy"]
+                        if en_aoe["phase"] == "windup_aoe":
+                            rem = en_aoe["phaseDurationMs"] - en_aoe["phaseElapsedMs"]
+                            fast_advance(session, max(80, int(rem) + 60))
+                        continue
                     if phase in ("windup_melee", "stunned"):
                         rem = en["phaseDurationMs"] - en["phaseElapsedMs"]
                         fast_advance(session, max(60, int(rem) + 40))
                     elif phase == "idle_ready":
                         fast_advance(session, 80)
                     else:
-                        fast_advance(session, 400)
-                if session.snapshot()["enemy"]["phase"] == "windup_aoe":
-                    drv.drag_frames(-5.3, step_ms=32, keep_grabbed=True)
-                    en_aoe = session.snapshot()["enemy"]
-                    if en_aoe["phase"] == "windup_aoe":
-                        rem = en_aoe["phaseDurationMs"] - en_aoe["phaseElapsedMs"]
-                        fast_advance(session, max(80, int(rem) + 60))
+                        fast_advance(session, 300)
                 drv.up()
-                fast_advance(session, 64)
                 snap = session.snapshot()
                 if snap["enemy"]["phase"] != "vulnerable":
-                    raise AssertionError(f"{viewport}: expected vulnerable, got {snap['enemy']['phase']}")
+                    raise AssertionError(
+                        f"{viewport}: expected vulnerable, got {snap['enemy']['phase']} trace={vuln_trace[-12:]}"
+                    )
                 assert_layout_clean(session, snap)
                 vuln_path = str(outdir / f"status-vulnerable-{viewport}.png")
                 session.page.screenshot(path=vuln_path)
