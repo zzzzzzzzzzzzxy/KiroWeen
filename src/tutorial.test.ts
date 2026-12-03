@@ -184,3 +184,63 @@ describe('tutorial: layout bounds and non-overlap in both viewports', () => {
     });
   }
 });
+
+
+describe('tutorial: idle motor guard (M5-fix)', () => {
+  it('does not advance scratch or rip when fromPlayer is false, while still allowing tickBattle perfect_parry', () => {
+    const s0 = createTutorialState();
+
+    const afterMotorWhiff = advanceTutorial(s0, {
+      runPhase: 'playing',
+      wave: 1,
+      actions: [{ type: 'slash' }],
+      feedbacks: [{ type: 'whiff' }],
+      playerScratchDeltaRad: Math.PI,
+      fromPlayer: false,
+    });
+    expect(currentTutorialStep(afterMotorWhiff)).toBe('scratch');
+    expect(afterMotorWhiff.scratchRad).toBe(0);
+
+    const afterMotorDeflect = advanceTutorial(afterMotorWhiff, {
+      runPhase: 'playing',
+      wave: 1,
+      feedbacks: [{ type: 'deflect' }],
+      fromPlayer: false,
+    });
+    expect(currentTutorialStep(afterMotorDeflect)).toBe('scratch');
+
+    const afterPlayerHit = advanceTutorial(afterMotorDeflect, {
+      runPhase: 'playing',
+      wave: 1,
+      feedbacks: [{ type: 'hit' }],
+      fromPlayer: true,
+    });
+    expect(currentTutorialStep(afterPlayerHit)).toBe('parry');
+
+    const afterTickParry = advanceTutorial(afterPlayerHit, {
+      runPhase: 'playing',
+      wave: 1,
+      feedbacks: [{ type: 'perfect_parry' }],
+      fromPlayer: false,
+    });
+    expect(currentTutorialStep(afterTickParry)).toBe('rip');
+
+    const afterNonPlayerRip = advanceTutorial(afterTickParry, {
+      runPhase: 'playing',
+      wave: 1,
+      actions: [{ type: 'rip' }],
+      feedbacks: [{ type: 'shatter' }],
+      fromPlayer: false,
+    });
+    expect(currentTutorialStep(afterNonPlayerRip)).toBe('rip');
+
+    const afterPlayerRip = advanceTutorial(afterNonPlayerRip, {
+      runPhase: 'playing',
+      wave: 1,
+      actions: [{ type: 'rip' }],
+      fromPlayer: true,
+    });
+    expect(currentTutorialStep(afterPlayerRip)).toBeNull();
+    expect(afterPlayerRip.completed).toBe(true);
+  });
+});

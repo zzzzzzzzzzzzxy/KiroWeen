@@ -475,12 +475,14 @@ function pickDraftCard(x: number, y: number): boolean {
 function handleBattleFeedback(
   feedbacks: readonly BattleFeedback[],
   nowMs: number,
+  fromPlayer = false,
 ): void {
   poseMemory = recordPoseFeedbacks(poseMemory, feedbacks, nowMs, battle.wave);
   tutorial = advanceTutorial(tutorial, {
     runPhase,
     wave: battle.wave,
     feedbacks,
+    fromPlayer,
   });
   for (let i = 0; i < feedbacks.length; i++) {
     const fb = feedbacks[i];
@@ -677,7 +679,7 @@ function handleActions(
   );
   trackEvadeBuff();
   if (feedbacks.length > 0) {
-    handleBattleFeedback(feedbacks, nowMs);
+    handleBattleFeedback(feedbacks, nowMs, fromPlayer);
   }
 }
 
@@ -815,7 +817,7 @@ if (isDebug && latency) {
         reactToActions(input.actions, nowMs, true);
       }
       if (input.feedbacks) {
-        handleBattleFeedback(input.feedbacks, nowMs);
+        handleBattleFeedback(input.feedbacks, nowMs, true);
       }
     },
   };

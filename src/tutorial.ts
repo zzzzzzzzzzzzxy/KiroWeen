@@ -49,6 +49,7 @@ export interface TutorialSignal {
   readonly actions?: readonly Pick<ActionEvent, 'type'>[];
   readonly feedbacks?: readonly Pick<BattleFeedback, 'type'>[];
   readonly playerScratchDeltaRad?: number;
+  readonly fromPlayer?: boolean;
 }
 
 export interface TutorialHintLayout {
@@ -176,19 +177,21 @@ export function advanceTutorial(
 
   const actions = signal.actions ?? [];
   const feedbacks = signal.feedbacks ?? [];
+  const fromPlayer = signal.fromPlayer !== false;
   const deltaRad = Math.abs(signal.playerScratchDeltaRad ?? 0);
   const nextScratchRad =
-    current.id === 'scratch' && Number.isFinite(deltaRad)
+    current.id === 'scratch' && fromPlayer && Number.isFinite(deltaRad)
       ? state.scratchRad + deltaRad
       : state.scratchRad;
 
   let shouldAdvance = false;
   if (current.id === 'scratch') {
-    shouldAdvance = hasScratchAdvance(nextScratchRad, actions, feedbacks);
+    shouldAdvance =
+      fromPlayer && hasScratchAdvance(nextScratchRad, actions, feedbacks);
   } else if (current.id === 'parry') {
     shouldAdvance = hasParryAdvance(feedbacks);
   } else if (current.id === 'rip') {
-    shouldAdvance = hasRipAdvance(actions, feedbacks);
+    shouldAdvance = fromPlayer && hasRipAdvance(actions, feedbacks);
   }
 
   if (shouldAdvance) {
