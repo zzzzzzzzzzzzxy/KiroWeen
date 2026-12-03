@@ -1,0 +1,69 @@
+1
+00:00:00,000 --> 00:00:07,500
+Necro-Jockey: Scratch the Dead — a turntable-driven Gothic woodcut action roguelike.
+《搓盘赶尸人：死灵黑胶》——由黑胶搓盘直接驱动动作的哥特木刻肉鸽游戏。
+
+2
+00:00:07,500 --> 00:00:15,000
+Starting on the paused title screen: press Start to engage the 130 BPM motor and Web Audio loop.
+开局停在标题屏冻结战局；点击开始后，130 BPM 唱机马达与 Web Audio 同步启动。
+
+3
+00:00:15,000 --> 00:00:25,000
+Wave 1 opens at the Cathedral Cloister with a non-pausing 3-step tutorial. Release to auto-advance, or grab the lower disc to scrub.
+Wave 1 教堂外廊伴随不暂停教学开场：松手随马达正转，按住下半屏即可实时接管搓盘。
+
+4
+00:00:25,000 --> 00:00:35,000
+Scrub clockwise in green (0-4) to march into melee range, then saw back-and-forth across 7.0 in red (7-8) with a 50ms lock-frame.
+绿区（0-4 帧）正搓行进至攻击射程，在红区 7.0 判定线往复搓出 50ms 锁帧鬼畜电锯。
+
+5
+00:00:35,000 --> 00:00:45,000
+Watch the Wave 1 foe's yellow melee windup: brake in blue (5-6) for a Perfect Parry—zero damage, 1.5x stun, and heat relief.
+盯住苦修者头顶黄条蓄力，按停蓝区触发完美弹反：免伤、1.5 倍眩晕易伤并降热。
+
+6
+00:00:45,000 --> 00:00:55,000
+Build heat to the 75% sweet spot and sweep across 9.0 into purple (9-11) for Overload lightning—or risk 100% Burnout lockout.
+红区攒热至 75% 甜点滑入紫区，劈出全屏过载尸电爆发；若满 100% 则会肌腱烧断硬直。
+
+7
+00:00:55,000 --> 00:01:12,000
+Wave cleared! Pick 1 of 3 random Vinyl Splices to heal 25 HP and reshape your turntable routes for the next wave.
+波次清除进入选牌：3 选 1 挂载黑胶采样贴片、回血 25 点，并在盘面与 HUD 实时生效。
+
+8
+00:01:12,000 --> 00:01:24,000
+Wave 2 at the Silver Gate: the Shield Knight deflects normal saws for 1 damage. Push past 7.8 and yank back to 6.2 for a shield-shattering Reverse Rip!
+Wave 2 圣银城门重盾卫会弹刀仅掉 1 血；推过 7.8 再猛拉回 6.2 使出逆向拔刀，一击破盾！
+
+9
+00:01:24,000 --> 00:01:36,000
+Interrupt its green healing chant with 40 damage or Overload lightning, then draft your second Vinyl Splice before the Boss.
+敌人绿光吟唱回血时，用 40 点累计伤害或紫电爆发打断，击杀后选取第二张贴片。
+
+10
+00:01:36,000 --> 00:01:51,000
+Wave 3 at Gallows Square: parry the Boss Executioner's 2-hit hammer combo, then reverse-scrub green (0-4) to escape the unblockable holy-fire ring.
+Wave 3 断头台刑场迎战处刑官：弹反二连重锤后，看到不可格挡圣火红圈立刻倒搓绿区撤离。
+
+11
+00:01:51,000 --> 00:02:06,000
+Punish its 2.2s vulnerable recovery window with 1.25x damage—playable across both desktop mouse/trackpad and mobile portrait touch.
+趁拔锤虚弱期全力输出 1.25 倍伤害直至胜利；桌面鼠标、触控板与手机竖屏均零裁切畅玩。
+
+12
+00:02:06,000 --> 00:02:22,000
+The Victory modal tracks active time, max streak, parries, rips, overloads, and CC BY 4.0 credits—with instant restart straight into Wave 1.
+胜利面板汇总五项战绩与 CC BY 4.0 署名；解锁后一键原地重开，跳过标题屏直接再战。
+
+13
+00:02:22,000 --> 00:02:37,000
+Built with Kiro specs, steering, and skills—backed by TLA+ formal verification across lockframe and enemy FSM models catching 37 falsifiable mutants.
+全流程由 Kiro 规范与技能驱动，TLA+ 形式化验证覆盖锁帧与敌人状态机并捕获 37 个突变体。
+
+14
+00:02:37,000 --> 00:02:45,000
+Zero runtime dependencies, clean secret-scan history, MIT code & CC BY 4.0 audio. Play online at zzzzzzzzzzzzxy.github.io/KiroWeen/
+零运行时依赖、历史扫描零泄露，MIT 代码开源。立即打开在线地址零配置试玩！

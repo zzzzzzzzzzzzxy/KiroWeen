@@ -1,0 +1,24 @@
+{
+  "videoPath": "acceptance/m5-t11/demo-full-run.webm",
+  "sizeBytes": 5282507,
+  "sizeMB": 5.038,
+  "ignoredOver20MB": false,
+  "durationSec": 44.04,
+  "durationFormatted": "0:44.04",
+  "resolution": "1280x720",
+  "pickedSplices": [
+    "superconduct_oil",
+    "double_edge_saw"
+  ],
+  "stats": {
+    "elapsedActiveMs": 31430.699999999975,
+    "maxStreak": 66,
+    "parries": 4,
+    "rips": 2,
+    "overloads": 4,
+    "creditShown": true,
+    "restartUnlocked": true
+  },
+  "creditShown": true,
+  "restartedCleanly": true
+}
